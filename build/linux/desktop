@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Name=My Product
+Comment=A wingmemo application
+# The Exec line includes %u to pass the URL to the application
+Exec=/usr/local/bin/wingmemo.exe %u
+Terminal=false
+Type=Application
+Icon=wingmemo.exe
+Categories=Utility;
+StartupWMClass=wingmemo.exe
+
+ 

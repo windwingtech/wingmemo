@@ -1,0 +1,3049 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title data-i18n="window.main_title">听风便笺 | WingMemo</title>
+<script>
+// i18n: window.I18N 由 main.js 在触发 wails-ready 之前注入 { locale, messages }
+window.t = function (key) {
+  var m = (window.I18N && window.I18N.messages) || {};
+  var s = m[key];
+  if (s == null) return key;
+  for (var i = 1; i < arguments.length; i++) {
+    s = s.split('{' + (i - 1) + '}').join(arguments[i] != null ? arguments[i] : '');
+  }
+  return s;
+};
+// 将带 data-i18n / data-i18n-placeholder / data-i18n-title 的节点替换为翻译文本
+window.applyI18n = function (root) {
+  root = root || document;
+  var m = (window.I18N && window.I18N.messages) || {};
+  root.querySelectorAll('[data-i18n]').forEach(function (n) {
+    var v = m[n.getAttribute('data-i18n')];
+    if (v != null) n.textContent = v;
+  });
+  root.querySelectorAll('[data-i18n-placeholder]').forEach(function (n) {
+    var v = m[n.getAttribute('data-i18n-placeholder')];
+    if (v != null) n.setAttribute('placeholder', v);
+  });
+  root.querySelectorAll('[data-i18n-title]').forEach(function (n) {
+    var v = m[n.getAttribute('data-i18n-title')];
+    if (v != null) n.setAttribute('title', v);
+  });
+};
+</script>
+<style>
+  :root {
+    --bg: #f6f7f9;
+    --card-bg: #ffffff;
+    --border: #e3e5e8;
+    --text: #1f2328;
+    --muted: #8b949e;
+    --accent: #2f81f7;
+    --accent-soft: #eaf2ff;
+    --danger: #d1242f;
+    --block-gap: 20px;
+    --block-font-size: 14px;
+    --block-code-size: 13px;
+    --block-head: 12px;
+    --block-heading-1: 20px;
+    --block-heading-2: 17px;
+    --block-heading-3: 15px;
+    /* 覆盖 Toast UI 的字体变量，强制使用微软雅黑 */
+    --toastui-editor-font-family: "Microsoft YaHei", "微软雅黑", -apple-system, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--text); font-size: 14px; }
+  .app { display: flex; flex-direction: column; height: 100vh; }
+  .toolbar { display: flex; align-items: center; gap: 10px; padding: 10px 20px; background: var(--card-bg); border-bottom: 1px solid var(--border); flex: 0 0 auto; z-index: 10; }
+  .toolbar .spacer { flex: 1; }
+  .btn { border: 1px solid var(--border); background: var(--card-bg); color: var(--text); padding: 6px 14px; border-radius: 6px; cursor: pointer; font-size: 13px; transition: background .15s, border-color .15s; }
+  .btn:hover { background: var(--accent-soft); border-color: var(--accent); }
+  .btn.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .btn.primary:hover { background: #1f6feb; }
+  .btn.ghost { border-color: transparent; background: transparent; font-size: var(--block-code-size); }
+  .btn.ghost:hover { background: var(--accent-soft); }
+  .btn.danger:hover { background: #fff0f0; border-color: var(--danger); color: var(--danger); }
+  .view { flex: 1; overflow: auto; padding: 20px; display: none; }
+  .view.active { display: block; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
+  .card { 
+    position: relative; /* 新增，用于定位删除按钮 */
+    border: 1px solid rgba(0,0,0,0.06); 
+    border-radius: 10px; 
+    padding: 16px; 
+    cursor: pointer; 
+    transition: box-shadow .15s, transform .1s; 
+    display: flex; 
+    flex-direction: column; 
+    gap: 8px; 
+    min-height: 140px; 
+    background-color: var(--card-bg); 
+  }
+
+  /* 新增：卡片右上角删除按钮样式 */
+  .card-delete-btn {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    border: none;
+    background: transparent;
+    color: rgba(0,0,0,0.3);
+    font-size: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    opacity: 0; /* 默认隐藏 */
+    transition: all .2s;
+  }
+
+  /* 鼠标悬浮卡片时显示，并且悬浮按钮本身时变红 */
+  .card:hover .card-delete-btn { opacity: 1; }
+  .card-delete-btn:hover { background: #ffebee; color: var(--danger); }
+
+  .card:hover { box-shadow: 0 4px 16px rgba(0,0,0,.12); transform: translateY(-1px); }
+  .card-title { font-weight: 600; font-size: 15px; color: inherit; }
+  .card-preview { color: rgba(0,0,0,0.6); font-size: 13px; line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; flex: 1; white-space: pre-wrap; }
+  .card-meta { font-size: 12px; color: rgba(0,0,0,0.4); }
+  .card.new { border-style: dashed; border-color: var(--border); align-items: center; justify-content: center; color: var(--muted); font-size: 15px; background-color: transparent; }
+  .card.new:hover { color: var(--accent); border-color: var(--accent); }
+  .editor-header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 20px; }
+  .editor-title { font-size: 18px; font-weight: 600; border: none; outline: none; background: transparent; padding: 4px 6px; border-radius: 6px; flex: 1; color: var(--text); }
+  .editor-title:focus { background: rgba(0,0,0,0.04); }
+  .editor-title::placeholder { color: var(--muted); }
+  .back-to-list { color: var(--accent); cursor: pointer; white-space: nowrap; font-size: 13px; user-select: none; }
+  .back-to-list:hover { text-decoration: underline; }
+  .color-picker-wrap { position: relative; }
+  .color-btn { width: 32px; height: 32px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px var(--border); cursor: pointer; transition: transform .15s; }
+  .color-btn:hover { transform: scale(1.05); }
+  .color-palette { position: absolute; top: 40px; right: 0; background: #fff; border: 1px solid var(--border); border-radius: 8px; padding: 10px; box-shadow: 0 4px 16px rgba(0,0,0,.1); display: none; grid-template-columns: repeat(4, 1fr); gap: 8px; z-index: 100; }
+  .color-palette.show { display: grid; }
+  .color-item { width: 24px; height: 24px; border-radius: 50%; cursor: pointer; border: 1px solid rgba(0,0,0,0.1); transition: transform .15s; }
+  .color-item:hover { transform: scale(1.1); }
+  .color-item.active { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--accent); }
+  .blocks { display: flex; flex-direction: column; }
+  .block {
+    background: rgba(255, 255, 255, 0.65);
+    /* backdrop-filter: blur(4px); */ /*毛玻璃效果，这个属性极度消耗显卡性能*/
+    border: 1px solid rgba(0,0,0,0.05);
+    border-radius: 10px;
+    /* 去掉左右 margin，只保留底部间距 */
+    margin: 0 0 var(--block-gap) 0; 
+    padding: 12px 16px 16px;
+    position: relative;
+    transition: box-shadow .15s, opacity .15s;
+  }
+  .block.dragging { opacity: .4; }
+  .block.drag-over { box-shadow: 0 0 0 2px var(--accent); }
+  .block-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; color: rgba(0,0,0,0.5); font-size: var(--block-head); }
+  .drag-handle { display: grid; grid-template-columns: repeat(2, 3px); gap: 3px; cursor: grab; padding: 4px; border-radius: 4px; }
+  .drag-handle:hover { background: rgba(0,0,0,0.05); }
+  .drag-handle:active { cursor: grabbing; }
+  .drag-handle i { width: 3px; height: 3px; background: currentColor; border-radius: 50%; display: block; }
+  .block-time { flex: 1; }
+  .block-actions { display: flex; gap: 4px; }
+  .block-content { position: relative; }
+  .block-textarea, .block-preview { width: 100%; padding: 10px 12px; border-radius: 8px; font-family: "Consolas", "Menlo", monospace; font-size: var(--block-font-size); line-height: 1.6; white-space: pre-wrap; word-break: break-word; color: var(--text); }
+  .block-textarea { 
+    border: 1px solid rgba(0,0,0,0.08); 
+    background: rgba(255,255,255,0.8); 
+    outline: none; 
+    resize: none; 
+    overflow: hidden; 
+    min-height: 80px; 
+    line-height: 1.6; /* 明确行高 */
+    padding-bottom: 6px; /* 新增：底部多留点空间 */
+  }
+  .block-textarea:focus { border-color: var(--accent); background: #fff; }
+  .block-preview { border: 1px solid transparent; background: transparent; cursor: text; }
+  .block-preview:hover { background: rgba(255,255,255,0.4); }
+  .block-preview h1, .block-preview h2, .block-preview h3 { margin: 8px 0 6px; line-height: 1.3; color: var(--text); }
+  .block-preview h1 { font-size: var(--block-font-size); }
+  .block-preview h2 { font-size: var(--block-font-size); }
+  .block-preview h3 { font-size: var(--block-font-size); }
+  .block-preview p { margin: 6px 0; }
+  .block-preview code { background: rgba(0,0,0,0.05); padding: 1px 5px; border-radius: 4px; font-size: var(--block-code-size); }
+  /* 覆盖一下之前简单的高亮样式 */
+  .block-preview pre { 
+    background: #f6f8fa; 
+    padding: 12px; 
+    border-radius: 8px; 
+    overflow-x: auto; 
+    margin: 10px 0; 
+    border: 1px solid #e1e4e8;
+  }
+  .block-preview pre code { background: none; padding: 0; }
+  .block-preview ul, .block-preview ol { margin: 6px 0; padding-left: 22px; }
+  .block-preview blockquote { border-left: 3px solid rgba(0,0,0,0.2); margin: 6px 0; padding: 2px 12px; color: rgba(0,0,0,0.6); }
+  .block-preview code.hljs { 
+    background: transparent; 
+    padding: 0; 
+    font-family: "Consolas", "Menlo", monospace;
+  }
+  .block-preview .inline-code {
+    background: rgba(0,0,0,0.05);
+    padding: 2px 5px;
+    border-radius: 4px;
+    font-size: 13px;
+  }
+    /* 脑图容器 */
+  .mermaid-container {
+    text-align: center;
+    margin: 10px 0;
+    overflow-x: auto; /* 防止大图撑破容器 */
+  }
+  .mermaid-container svg {
+    max-width: 100%;
+    height: auto;
+  }
+  .add-block {
+    /* 去掉左右 margin，让宽度等于父级 */
+    margin: 0 0 var(--block-gap) 0; 
+    padding: 12px;
+    border: 1px dashed rgba(0,0,0,0.15);
+    border-radius: 10px;
+    background: rgba(255,255,255,0.3);
+    color: rgba(0,0,0,0.5);
+    cursor: pointer;
+    font-size: 13px;
+    text-align: center;
+    transition: border-color .15s, color .15s, background .15s;
+    /* 👇 新增这两行，让它变成占据整行的块级元素 */
+    display: block;
+    width: 100%;
+  }
+  .add-block:hover { 
+    border-color: var(--accent); 
+    color: var(--accent); 
+    background: rgba(255,255,255,0.6); 
+  }
+  .topbar { display:flex; gap:8px; padding:8px 16px; background:#fff; border-bottom:1px solid var(--border); }
+  .search-input { flex:1; padding:8px 12px; border:1px solid var(--border); border-radius:6px; font-size:13px; }
+  .breadcrumb-bar { padding:6px 16px; font-size:12px; color:var(--muted); background:#fff; border-bottom:1px solid var(--border); }
+  .breadcrumb-bar a { color:var(--accent); cursor:pointer; text-decoration:none; }
+  .breadcrumb-bar a:hover { text-decoration:underline; }
+  .breadcrumb-bar .sep { margin:0 4px; }
+  .floating-tree-btn {
+    position:fixed; right:16px; top:50%; transform:translateY(-50%);
+    width:44px; height:44px; border-radius:50%; background:#fff;
+    box-shadow:0 2px 12px rgba(0,0,0,.15); display:flex;
+    align-items:center; justify-content:center; cursor:pointer;
+    font-size:20px; z-index:50;
+  }
+  .tree-panel {
+    position:fixed; right:70px; top:50%; transform:translateY(-50%);
+    width:260px; max-height:60vh; overflow:auto; background:#fff;
+    border-radius:10px; box-shadow:0 4px 20px rgba(0,0,0,.18);
+    padding:10px; display:none; z-index:51; font-size:13px;
+    /* ... 原有样式 ... */
+    display: none; 
+    z-index: 51; 
+  }
+  .tree-panel.show { display:block; }
+  .tree-node {
+    padding: 4px 8px; cursor: pointer; border-radius: 4px; white-space: nowrap;
+    position: relative; display: flex; align-items: center;
+  }
+  .tree-node:hover { background:var(--accent-soft); }
+  .tree-node.dir::before { content:"📁 "; }
+  .tree-node.file::before { content:"📄 "; }
+  .tab-bar {
+    display:flex; background:#f0f1f3; border-bottom:1px solid var(--border);
+    overflow-x:auto; flex:0 0 auto;
+  }
+  .tab-item {
+    display:flex; align-items:center; gap:6px; padding:8px 14px;
+    font-size:13px; cursor:pointer; border-right:1px solid var(--border);
+    white-space:nowrap; background:#fff;
+  }
+  .tab-item.active { background:var(--bg); font-weight:600; }
+  .tab-item .close { font-size:12px; opacity:.5; }
+  .tab-item .close:hover { opacity:1; color:var(--danger); }
+  .tree-children {
+    margin-left: 14px; padding-left: 8px;
+    border-left: 1px dashed var(--border); /* 竖线 */
+  }
+  .tree-node::before {
+    content: "📁"; margin-right: 6px; font-size: 14px;
+  }
+  .tree-node.root::before { content: "📚"; }
+  /* ================= 通用树箭头（放大版） ================= */
+  .tree-arrow {
+    display: inline-block;
+    width: 18px;            /* 原本 14px，调大 */
+    text-align: center;
+    color: var(--muted);
+    font-size: 12px;        /* 原本 10px，调大 */
+    user-select: none;
+    flex: 0 0 auto;
+  }
+  .tree-arrow.clickable { cursor: pointer; }
+  .tree-arrow.clickable:hover { color: var(--accent); }
+
+  /* ================= 列表页目录树 ================= */
+  .tree-dir {
+    padding: 4px 8px;
+    cursor: pointer;
+    border-radius: 4px;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 13px;
+  }
+  .tree-dir:hover { background: var(--accent-soft); }
+  /* 移除之前的 .tree-dir::before，改用真实元素控制顺序 */
+  .tree-dir-icon {
+    margin-right: 2px;
+    font-size: 14px;
+    flex: 0 0 auto;
+  }
+  .tree-dir-text { overflow: hidden; text-overflow: ellipsis; }
+
+  /* 子级容器折叠 */
+  .tree-children.collapsed { display: none; }
+  /* ---------- 通用弹窗 ---------- */
+  .modal-overlay {
+    position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0,0,0,0.4); backdrop-filter: blur(2px);
+    display: none; align-items: center; justify-content: center;
+    z-index: 1000; opacity: 0; transition: opacity 0.2s;
+  }
+  .modal-overlay.show { display: flex; opacity: 1; }
+  .modal-content {
+    background: var(--card-bg); border-radius: 12px; width: 400px;
+    box-shadow: 0 10px 40px rgba(0,0,0,0.2); display: flex; flex-direction: column;
+    transform: translateY(20px); transition: transform 0.2s;
+    max-height: 80vh;
+  }
+  .modal-overlay.show .modal-content { transform: translateY(0); }
+  .modal-header { padding: 16px 20px; font-size: 16px; font-weight: 600; border-bottom: 1px solid var(--border); }
+  .modal-body { padding: 20px; font-size: 14px; overflow-y: auto; color: var(--text); }
+  .modal-footer { padding: 12px 20px; display: flex; justify-content: flex-end; gap: 10px; border-top: 1px solid var(--border); }
+  .btn.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .btn.primary:hover { background: #1f6feb; }
+  /* ---------- “加载中”遮罩的 CSS ---------- */
+  .loading-overlay {
+    position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(255,255,255,0.8); backdrop-filter: blur(2px);
+    display: none; align-items: center; justify-content: center;
+    z-index: 2000; flex-direction: column; gap: 12px; color: var(--text);
+  }
+  .loading-overlay.show { display: flex; }
+  .spinner {
+    width: 32px; height: 32px; border: 3px solid var(--accent-soft);
+    border-top-color: var(--accent); border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  
+  /* ================= Notebook 专属样式 ================= */
+  .jupyter-cell { margin-bottom: 20px; }
+  .jupyter-markdown { font-size: var(--block-font-size); line-height: 1.6; color: var(--text); }
+  .jupyter-markdown p { margin: 8px 0; }
+  .jupyter-markdown ul, .jupyter-markdown ol { padding-left: 24px; margin: 8px 0; }
+  .jupyter-markdown h1, .jupyter-markdown h2, .jupyter-markdown h3 { margin: 16px 0 8px; font-weight: 600; }
+  .jupyter-markdown a { color: var(--accent); text-decoration: none; }
+  
+  .jupyter-code { 
+    display: flex; flex-direction: column; 
+    border: 1px solid var(--border); border-radius: 6px; 
+    overflow: hidden; background: #fff;
+  }
+  .jupyter-input { 
+    background: #f8f9fa; padding: 12px 16px; 
+    border-left: 4px solid var(--accent); /* 左侧蓝条标识输入 */
+    border-bottom: 1px solid var(--border);
+  }
+  .jupyter-input pre { margin: 0; padding: 0; background: transparent; }
+  .jupyter-input code { 
+    font-family: "Consolas", "Menlo", monospace; font-size: var(--block-code-size); 
+    color: #24292e; display: block; line-height: 1.5; 
+  }
+  
+  .jupyter-output { 
+    padding: 12px 16px; font-family: "Consolas", "Menlo", monospace; 
+    font-size: var(--block-code-size); overflow-x: auto; line-height: 1.5;
+  }
+  .jupyter-output pre { margin: 0; background: transparent; padding: 0; border: none; }
+  .jupyter-output img { max-width: 100%; margin: 8px 0; border-radius: 4px; }
+  /* 紧凑模式样式 */
+  body.compact-mode .card { min-height: 48px; padding: 12px 16px; justify-content: center; }
+  body.compact-mode .card .card-preview,
+  body.compact-mode .card .card-meta,
+  body.compact-mode .card.new .card-meta { display: none; }
+  body.compact-mode .card .card-title { font-size: 14px; margin: 0; }
+  body.compact-mode .card.new { min-height: 48px; }
+  body.compact-mode .cards { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+  /* ---------- Toast UI 基础样式 ---------- */
+  .block-toast-editor {
+    height: 400px; /* 正常模式固定 400px */
+  }
+
+  /* 修复ToastUI编辑区底部多余空白 */
+  .block-toast-editor .toastui-editor-defaultUI {
+    height: 100% !important;
+  }
+  .block-toast-editor .toastui-editor-md-container {
+    height: calc(100% + 18px) !important; /* 加上工具栏高度18px */
+  }
+  .block-toast-editor .CodeMirror {
+    height: 100% !important;
+  }
+  .block-toast-editor .CodeMirror-scroll {
+    padding‑bottom: 0 !important;
+    margin‑bottom: 0 !important;
+  }
+
+  .toastui-editor-md-tab-container {
+    display: none !important;
+  }
+
+  .toastui-editor-defaultUI { 
+    border: 1px solid rgba(0,0,0,0.08); 
+    border-radius: 8px; 
+  }
+
+  /* 字体穿透 */
+  .block-toast-editor, .block-toast-editor *,
+  .block-toast-viewer, .block-toast-viewer * {
+    font-family: "Microsoft YaHei", "微软雅黑", sans-serif !important;
+  }
+  .block-toast-editor, .block-toast-editor *,
+  .block-toast-viewer .toastui-editor-contents,
+  .block-toast-viewer .toastui-editor-contents * {
+    font-size: var(--toastui-editor-font-size, 14px) !important;
+  }
+
+  /* ---------- 编辑器最大化样式 ---------- */
+  .block.maximized {
+    position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+    z-index: 9999; margin: 0; border-radius: 0; background: #fff;
+    display: flex; flex-direction: column;
+    padding: 10px 20px 20px; 
+  }
+  .block.maximized .block-content {
+    flex: 1; display: flex; flex-direction: column; overflow: hidden;
+  }
+  body.no-scroll { overflow: hidden !important; }
+  /* ---------- 页面内查找（仅 #editView） ---------- */
+  .find-bar {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 5000;
+    display: none;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    background: #fff;
+    border-bottom: 1px solid var(--border);
+    box-shadow: 0 2px 12px rgba(0,0,0,0.12);
+  }
+  .find-bar.show { display: flex; }
+  .find-input {
+    flex: 1;
+    padding: 6px 10px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    font-size: 13px;
+    outline: none;
+  }
+  .find-input:focus { border-color: var(--accent); }
+  .find-count {
+    font-size: 12px;
+    color: var(--muted);
+    min-width: 50px;
+    text-align: right;
+  }
+  .find-btn {
+    border: 1px solid var(--border);
+    background: var(--card-bg);
+    border-radius: 6px;
+    width: 30px; height: 30px;
+    cursor: pointer;
+    font-size: 14px;
+    color: var(--text);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .find-btn:hover { background: var(--accent-soft); border-color: var(--accent); }
+
+  ::highlight(find-match) {
+    background-color: #ffe066;
+    color: inherit;
+  }
+  ::highlight(find-current) {
+    background-color: #ff9632;
+    color: #fff;
+  }
+  /* ---------- 编辑视图的 Markdown 目录树（TOC） ---------- */
+  /* 复用列表页 .floating-tree-btn 的视觉，但坐标略错开以避免误触/重叠（虽然不会同时可见） */
+  .edit-toc-btn {
+    position: fixed; right: 16px; top: 50%; transform: translateY(-50%);
+    width: 44px; height: 44px; border-radius: 50%; background: #fff;
+    box-shadow: 0 2px 12px rgba(0,0,0,.15);
+    display: none; /* 默认隐藏，由 JS 在 #editView.active 时切换为 flex */
+    align-items: center; justify-content: center;
+    cursor: pointer; font-size: 20px; z-index: 60;
+    user-select: none;
+  }
+  .edit-toc-btn.show { display: flex; }
+  .edit-toc-btn:hover { box-shadow: 0 4px 16px rgba(0,0,0,.22); }
+
+  .edit-toc-panel {
+    position: fixed; right: 70px; top: 50%; transform: translateY(-50%);
+    width: 300px; max-height: 70vh; overflow: auto; background: #fff;
+    border-radius: 10px; box-shadow: 0 4px 20px rgba(0,0,0,.18);
+    padding: 10px; display: none; z-index: 61; font-size: 13px;
+  }
+  .edit-toc-panel.show { display: block; }
+  .edit-toc-panel .toc-empty {
+    color: var(--muted); font-size: 12px; padding: 8px 10px;
+  }
+
+  /* 块根节点（时间戳） */
+  .edit-toc-block {
+    margin-bottom: 6px;
+  }
+  .edit-toc-time {
+    padding: 6px 8px;
+    border-radius: 6px;
+    color: var(--muted);
+    font-size: 12px;
+    cursor: default;
+    display: flex; align-items: center; gap: 6px;
+  }
+  .edit-toc-time:hover { background: rgba(0,0,0,0.03); }
+
+  /* 标题项（支持 1~6 级缩进） */
+  .edit-toc-item {
+    padding: 4px 8px;
+    border-radius: 4px;
+    cursor: pointer;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    color: var(--text);
+  }
+  .edit-toc-item:hover { background: var(--accent-soft); color: var(--accent); }
+  .edit-toc-item.lv1 { padding-left: 16px; font-weight: 600; }
+  .edit-toc-item.lv2 { padding-left: 28px; }
+  .edit-toc-item.lv3 { padding-left: 40px; }
+  .edit-toc-item.lv4 { padding-left: 52px; }
+  .edit-toc-item.lv5 { padding-left: 64px; }
+  .edit-toc-item.lv6 { padding-left: 76px; }
+  /* 通用面板工具栏（TOC / 目录树共用） */
+  .panel-toolbar {
+    display: flex;
+    gap: 6px;
+    /* 取消左右 padding，让背景全宽 */
+    padding: 4px 0; 
+    /* 负 margin 让它顶破面板原有的 10px 内边距，完全贴合边缘 */
+    margin: -10px -10px 8px -10px; 
+    border-bottom: 1px dashed var(--border);
+    position: sticky;
+    top: -10px; /* 补偿面板的 padding-top，使 sticky 吸附时也贴边 */
+    background: #fff; /* 不透明背景，遮住下方滚动的文字 */
+    z-index: 2;
+  }
+  .panel-toolbar button {
+    flex: 1;
+    padding: 4px 6px; /* 上下 4px，更紧凑 */
+    margin: 0 2px;    /* 左右留出一点间距 */
+    font-size: 12px;
+    border: 1px solid var(--border);
+    background: var(--card-bg);
+    color: var(--text);
+    border-radius: 4px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  /* 第一个和最后一个按钮贴边处理 */
+  .panel-toolbar button:first-child { margin-left: 10px; }
+  .panel-toolbar button:last-child { margin-right: 10px; }
+
+  .panel-toolbar button:hover {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  /* 箭头 */
+  .edit-toc-arrow {
+    display: inline-block;
+    width: 18px;            /* 原本 14px */
+    text-align: center;
+    color: var(--muted);
+    font-size: 12px;        /* 原本 10px */
+    user-select: none;
+    flex: 0 0 auto;
+  }
+  .edit-toc-arrow.clickable { cursor: pointer; }
+  .edit-toc-arrow.clickable:hover { color: var(--accent); }
+
+  /* 时间戳行加 flex 让箭头对齐 */
+  .edit-toc-time {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    cursor: pointer;         /* 整行可点折叠 */
+    user-select: none;
+  }
+  .edit-toc-time .edit-toc-time-text { flex: 1; }
+
+  /* 标题项也用 flex，箭头在前 */
+  .edit-toc-item {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+  }
+  .edit-toc-item .edit-toc-text {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* 子容器（块级折叠目标） */
+  .edit-toc-children.collapsed { display: none; }
+
+  /* 标题被隐藏（祖先被折叠） */
+  .edit-toc-item.hidden { display: none; }
+</style>
+<!-- 引入构建后的入口 JS -->
+<script type="module" src="/src/main.js"></script>
+</head>
+<body>
+<div class="app">
+  <!-- Tab 栏（singlewindow=true 时显示） -->
+  <div class="tab-bar" id="tabBar"></div>
+
+  <!-- 第1栏：搜索 + 设置 -->
+  <div class="topbar" id="topbar">
+    <input id="searchInput" class="search-input" data-i18n-placeholder="fe.search.placeholder" placeholder="搜索分组或便笺名，回车确认" onkeydown="if(event.key==='Enter')doSearch()">
+    <!-- 清理按钮 -->
+    <button class="icon-btn" id="cleanBtn" data-i18n-title="fe.clean.images.title" title="清理无效图片" onclick="cleanupImages()" style="font-size:16px;">🧹</button>
+    <!-- 紧凑模式按钮 -->
+    <button class="icon-btn" id="compactBtn" data-i18n-title="fe.compact.toggle.title" title="切换紧凑模式" onclick="toggleCompactMode()" style="font-size:16px; opacity:0.5;">↕️</button>
+    <button class="icon-btn" data-i18n-title="fe.open_env.title" title="打开 .env" onclick="openSetting()">⚙</button>
+  </div>
+
+  <!-- 第2栏：面包屑 -->
+  <div class="breadcrumb-bar" id="breadcrumb"></div>
+
+  <!-- 第3栏：列表视图 -->
+  <div class="view active" id="listView">
+    <div class="cards" id="cards"></div>
+    <div class="floating-tree-btn" id="treeToggle" onclick="toggleTree(event)">📂</div>
+    <div class="tree-panel" id="treePanel"></div>
+  </div>
+
+  <!-- 编辑器视图 -->
+  <div class="view" id="editView">
+    <div class="editor-header">
+      <span class="back-to-list" onclick="backToDir()" data-i18n-title="fe.back_to_dir.title" data-i18n="fe.back_to_dir" title="返回便笺列表并定位到当前目录">← 返回目录</span>
+      <input class="editor-title" id="diaryTitle" data-i18n-placeholder="fe.diary_title.placeholder" placeholder="便笺标题" oninput="onTitleInput()">
+      <!-- 字体大小控制 -->
+      <div style="display:flex; align-items:center; gap:6px; margin-right:8px;">
+        <button class="btn ghost" style="padding:4px 8px; font-size:12px;" onclick="changeFontSize(-1)" data-i18n-title="fe.font.decrease.title" title="缩小字体">A-</button>
+        <button class="btn ghost" style="padding:4px 8px; font-size:14px;" onclick="changeFontSize(0)" data-i18n-title="fe.font.reset.title" title="重置字体">A</button>
+        <button class="btn ghost" style="padding:4px 8px; font-size:16px;" onclick="changeFontSize(1)" data-i18n-title="fe.font.increase.title" title="放大字体">A+</button>
+      </div>
+      <div class="color-picker-wrap" id="colorPickerWrap">
+        <div class="color-btn" id="colorBtn" onclick="togglePalette()" data-i18n-title="fe.bg_color.title" title="设置背景色"></div>
+        <div class="color-palette" id="colorPalette"></div>
+      </div>
+      <button class="btn" onclick="exportMd()" data-i18n-title="fe.export_md.title" data-i18n="fe.export_md" title="导出 Markdown">导出 MD</button>
+      <button class="btn" onclick="createSiblingMemo()" data-i18n-title="fe.new_sibling.title" data-i18n="fe.new_sibling" title="在当前便笺所在目录新建便笺">＋ 同目录新增便笺</button>
+    </div>
+    <!-- 普通 Markdown 视图 -->
+    <div id="markdown-container">
+      <button class="add-block" style="margin-bottom: 20px;" onclick="addBlock('top')" data-i18n="fe.add_block">＋ 添加新块</button>
+      <div class="blocks" id="blocks"></div>
+      <button class="add-block" onclick="addBlock('bottom')" data-i18n="fe.add_block">＋ 添加新块</button>
+    </div>
+
+    <!-- 👇 Jupyter Notebook 专门视图 -->
+    <div id="notebook-container" style="display: none;">
+      <div style="margin-bottom: 16px; display: flex; justify-content: flex-end; gap: 8px;">
+        <button class="btn primary" onclick="openExternalEditor()" data-i18n="fe.open_external_editor">使用外部编辑器 (VS Code / Jupyter) 打开</button>
+      </div>
+      <div id="notebook-content" class="notebook-preview"></div>
+    </div>
+
+    <!-- 👇 PDF 预览视图（只读） -->
+    <div id="pdf-container" style="display: none; flex-direction: column; height: 100%;">
+      <div style="margin-bottom: 12px; display: flex; justify-content: flex-end; gap: 8px;">
+        <button class="btn primary" id="pdfOpenExtBtn" data-i18n-title="fe.open_with_system.title" data-i18n="fe.open_with_system" title="用系统默认程序打开">📂 用系统程序打开</button>
+      </div>
+      <div id="pdf-viewer-wrapper" style="flex: 1; min-height: 400px; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: #f5f5f5;">
+        <iframe id="pdf-frame" style="width: 100%; height: 100%; border: none;" type="application/pdf"></iframe>
+      </div>
+    </div>
+    <!-- 👇 HTML 预览视图（只读） -->
+    <div id="html-container" style="display: none; flex-direction: column; height: 100%;">
+      <div style="margin-bottom: 12px; display: flex; justify-content: flex-end; gap: 8px;">
+        <button class="btn primary" id="htmlOpenExtBtn" data-i18n-title="fe.open_with_system.title" data-i18n="fe.open_with_system" title="用系统默认程序打开">📂 用系统程序打开</button>
+      </div>
+      <div id="html-viewer-wrapper" style="flex: 1; min-height: 400px; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: #ffffff;">
+        <iframe id="html-frame" sandbox="allow-scripts allow-forms allow-popups" style="width: 100%; height: 100%; border: none;"></iframe>
+      </div>
+    </div>
+    <!-- 编辑视图的 Markdown 目录树（TOC） -->
+    <div class="edit-toc-btn" id="editTocBtn" data-i18n-title="fe.toc.title" title="Markdown 目录">📑</div>
+    <div class="edit-toc-panel" id="editTocPanel"></div>
+  </div>
+</div>
+<!-- 页面内查找条（仅 #editView 生效） -->
+<div class="find-bar" id="findBar">
+  <input id="findInput" class="find-input" data-i18n-placeholder="fe.find.placeholder" placeholder="在便笺中查找... (Enter 下一个 / Shift+Enter 上一个 / Esc 关闭)" autocomplete="off">
+  <span class="find-count" id="findCount"></span>
+  <button class="find-btn" id="findPrev" data-i18n-title="fe.find.prev.title" title="上一个">↑</button>
+  <button class="find-btn" id="findNext" data-i18n-title="fe.find.next.title" title="下一个">↓</button>
+  <button class="find-btn" id="findClose" data-i18n-title="fe.find.close.title" title="关闭">✕</button>
+</div>
+<!-- 通用提示框 -->
+<div class="modal-overlay" id="alertModal">
+  <div class="modal-content" style="width: 340px;">
+    <div class="modal-header" id="alertTitle" data-i18n="fe.alert.default_title">提示</div>
+    <div class="modal-body" id="alertMsg"></div>
+    <div class="modal-footer">
+      <button class="btn primary" onclick="closeModal('alertModal')" data-i18n="fe.alert.ok">好的</button>
+    </div>
+  </div>
+</div>
+
+<!-- 通用确认框 -->
+<div class="modal-overlay" id="confirmModal">
+  <div class="modal-content" style="width: 340px;">
+    <div class="modal-header" data-i18n="fe.confirm.title">确认操作</div>
+    <div class="modal-body" id="confirmMsg"></div>
+    <div class="modal-footer">
+      <button class="btn" onclick="closeModal('confirmModal')" data-i18n="fe.cancel">取消</button>
+      <button class="btn primary" id="confirmBtn" data-i18n="fe.confirm.ok">确定</button>
+    </div>
+  </div>
+</div>
+
+<!-- 目录选择框 -->
+<div class="modal-overlay" id="dirPickerModal">
+  <div class="modal-content">
+    <div class="modal-header" id="dirPickerTitle" data-i18n="fe.dirpicker.title">选择目标目录</div>
+    <div class="modal-body" style="padding: 0;">
+      <div id="dirPickerTree" style="padding: 16px; min-height: 200px; max-height: 400px; overflow-y: auto;"></div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn" onclick="closeModal('dirPickerModal')" data-i18n="fe.cancel">取消</button>
+      <button class="btn primary" onclick="confirmMove()" data-i18n="fe.dirpicker.confirm">移动到此处</button>
+    </div>
+  </div>
+</div>
+<!-- 加载遮罩 -->
+<div class="loading-overlay" id="loadingOverlay">
+  <div class="spinner"></div>
+  <div id="loadingText" style="font-size: 14px;" data-i18n="fe.loading.clean_images">正在清理无效图片...</div>
+</div>
+
+<!-- 引入代码高亮和流程图/脑图库 -->
+<!-- 删除之前所有与 Prism 相关的引用，换成这套： -->
+<!--link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.7.0/styles/github.min.css"-->
+<link rel="stylesheet" href="/github.min.css">
+<!--script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.7.0/highlight.min.js"></script-->
+<script src="/highlight.min.js"></script>
+<script src="/mermaid.min.js"></script>
+<!-- 确保 Mermaid 已经初始化 -->
+<script>
+  if (window.mermaid) {
+    mermaid.initialize({ startOnLoad: false, theme: 'default', securityLevel: 'loose' });
+  }
+</script>
+
+<!-- 用于渲染代码输出的 ANSI 颜色（如报错红字） -->
+<script src="/ansi_up.min.js"></script>
+
+<!-- 引入 Editor 的样式 -->
+<!--link rel="stylesheet" href="https://uicdn.toast.com/editor/latest/toastui-editor.min.css" /-->
+<link rel="stylesheet" href="/toastui-editor.min.css" />
+<!-- 引入 Viewer 的样式（预览时用） -->
+<!--link rel="stylesheet" href="https://uicdn.toast.com/editor/latest/toastui-editor-viewer.min.css" /-->
+<link rel="stylesheet" href="/toastui-editor-viewer.min.css" />
+<!-- 引入 Editor 和 Viewer 的 JS -->
+<!--script src="https://uicdn.toast.com/editor/latest/toastui-editor-all.min.js"></script-->
+<script src="/toastui-editor-all.min.js"></script>
+<!-- 引入 Toast UI 官方推荐的代码高亮主题 -->
+<!-- 或者使用 Prism 的主题 -->
+<!--link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-tomorrow.min.css" /-->
+<link rel="stylesheet" href="/prism-tomorrow.min.css" />
+
+<script>
+/* ============================================================
+ *  全局状态
+ * ============================================================ */
+const now = () => {
+  const d = new Date();
+  const p = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+const uid = () => Math.random().toString(36).slice(2, 9);
+const PRESET_COLORS = ['#ffffff', '#fff4e6', '#e6fcf5', '#e3f2fd', '#f3e5f5', '#ffebee', '#fff9db', '#e9ecef'];
+
+let currentDir = '';
+let searchMode = false;
+let singleWindow = false;
+let currentDiary = null;
+let currentDiaryPath = null;
+let dragIndex = null;
+let saveTimer = null;
+
+let openTabs = [];
+let activeTabId = null;
+const MAIN_TAB = '__main__';
+
+// 用于记录所有被创建的 Toast UI 实例，方便统一销毁
+let activeEditors = []; 
+let editTocVisible = false;
+/* ---------- TOC 折叠状态 ---------- */
+// 块级：存在 b._tocCollapsed 上（不落盘，重建 renderBlocks 后保留）
+// 标题级：Set<string> "blockIdx:hIdx"
+let editTocCollapsedHeadings = new Set();
+// 列表页目录树的折叠状态（key：目录的相对路径字符串）
+let treeCollapsedDirs = new Set();
+
+const urlParams = new URLSearchParams(location.search);
+const queryDiary = urlParams.get('diary');
+
+/* ============================================================
+ *  初始化
+ * ============================================================ */
+let isCompactMode = false;
+
+async function initApp() {
+  if (!window.GoDiary) {
+    console.warn(t('fe.log.godiary_not_mounted'));
+    return;
+  }
+  let startupMode = 'list';
+  let lastPath = '';
+
+  try {
+    // 一次性拿到 配置、启动参数、挂起任务
+    const res = await window.GoDiary.getStartupInfoAndPending();
+    singleWindow = Array.isArray(res) ? res[0] : res;
+    startupMode = Array.isArray(res) ? res[1] : 'list';
+    lastPath = Array.isArray(res) ? res[2] : '';
+    pendingAction = Array.isArray(res) ? res[3] : '';
+    pendingPath = Array.isArray(res) ? res[4] : '';
+  } catch (e) {
+    console.error(t('fe.log.get_boot_config_failed'), e);
+    singleWindow = false;
+  }
+
+  // 初始化紧凑模式
+  try {
+    isCompactMode = await window.GoDiary.getCompactMode();
+    applyCompactMode();
+  } catch(e) {}
+
+  initPalette();
+
+  // 独立编辑器窗口（singlewindow=false 且 URL 带 diary）
+  if (!singleWindow && queryDiary) {
+    document.getElementById('topbar').style.display = 'none';
+    document.getElementById('breadcrumb').style.display = 'none';
+    document.getElementById('listView').classList.remove('active');
+    document.getElementById('editView').classList.add('active');
+    if (queryDiary === '__new__') {
+      const d = await window.GoDiary.createDiary('', t('default.diary_title'));
+      loadDiaryIntoEditor(d);
+    } else {
+      const d = await window.GoDiary.readDiary(queryDiary);
+      loadDiaryIntoEditor(d);
+    }
+    return;
+  }
+
+  // 主窗口
+  if (singleWindow) {
+    document.getElementById('tabBar').classList.add('show');
+    openTabs = [{ id: MAIN_TAB, title: t('fe.tab.list_title'), diary: null, active: true }];
+    activeTabId = MAIN_TAB;
+    renderTabs();
+  }
+  // 👇 加载默认列表
+  await loadDir('');
+
+  // 处理启动时挂起的任务（兼容 --new 和 --last）
+  if (singleWindow && pendingAction) {
+    if (pendingAction === 'last' && pendingPath) {
+      const d = await window.GoDiary.readDiary(pendingPath);
+      openDiaryTab(d);
+    } else if (pendingAction === 'new') {
+      const d = await window.GoDiary.createDiary('', t('default.diary_title'));
+      openDiaryTab(d);
+    }
+  }
+  registerMainWindowEvents();
+}
+
+window.addEventListener('wails-ready', initApp);
+
+// 主窗口监听 --new / --last 事件（来自 Go 单实例回调）
+function registerMainWindowEvents() {
+  // 使用 v3 的 Events API
+  const Events = window.WailsEvents;
+  if (!Events) {
+    console.warn(t('fe.log.events_not_ready'));
+    return;
+  }
+
+  Events.On('check-pending-action', async () => {
+    const res = await window.GoDiary.getStartupInfoAndPending();
+    const pendingAction = Array.isArray(res) ? res[3] : '';
+    const pendingPath = Array.isArray(res) ? res[4] : '';
+
+    if (pendingAction === 'new') {
+      const d = await window.GoDiary.createDiary('', t('default.diary_title'));
+      openDiaryTab(d);
+    } else if (pendingAction === 'last' && pendingPath) {
+      const d = await window.GoDiary.readDiary(pendingPath);
+      openDiaryTab(d);
+    }
+  });
+
+  // 多窗口模式：便笺窗口请求返回便笺列表并定位目录
+  Events.On('navigate-to-dir', (ev) => {
+    const dir = typeof ev?.data === 'string' ? ev.data : '';
+    document.getElementById('searchInput').value = '';
+    currentDir = dir;
+    loadDir(dir);
+  });
+}
+
+let tempFontSize = 14; // 记住当前字号（默认 14）
+
+function changeFontSize(delta) {
+  if (delta === 0) {
+    tempFontSize = 14; 
+  } else {
+    tempFontSize += delta * 2; 
+  }
+  
+  if (tempFontSize < 10) tempFontSize = 10;
+  if (tempFontSize > 32) tempFontSize = 32;
+
+  document.documentElement.style.setProperty('--block-font-size', tempFontSize + 'px');
+  document.documentElement.style.setProperty('--block-head', (tempFontSize - 2) + 'px');
+  document.documentElement.style.setProperty('--block-code-size', (tempFontSize - 1) + 'px');
+  document.documentElement.style.setProperty('--block-heading-1', (tempFontSize + 6) + 'px');
+  document.documentElement.style.setProperty('--block-heading-2', (tempFontSize + 3) + 'px');
+  document.documentElement.style.setProperty('--block-heading-3', (tempFontSize + 1) + 'px');
+  document.documentElement.style.setProperty('--toastui-editor-font-size', tempFontSize + 'px');
+
+  // 强制刷新编辑区字体
+  document.querySelectorAll('.block-toast-editor').forEach(container => {
+    const lines = container.querySelectorAll('.CodeMirror-line');
+    lines.forEach(line => {
+      line.style.setProperty('font-family', '"Microsoft YaHei", "微软雅黑", sans-serif', 'important');
+      line.style.setProperty('font-size', tempFontSize + 'px', 'important');
+      line.querySelectorAll('span').forEach(span => {
+        span.style.setProperty('font-family', '"Microsoft YaHei", "微软雅黑", sans-serif', 'important');
+        span.style.setProperty('font-size', tempFontSize + 'px', 'important');
+      });
+    });
+  });
+}
+
+/* ============================================================
+ *  目录导航 / 面包屑 / 卡片
+ * ============================================================ */
+async function loadDir(relDir) {
+  searchMode = false;
+  currentDir = relDir || '';
+  try {
+    // Wails v3 会将多返回值转换为数组
+    const res = await window.GoDiary.listDir(currentDir);
+    // 兼容处理：如果是数组按数组取，如果是对象按对象取
+    const dirs = Array.isArray(res) ? res[0] : (res.Dirs || res.dirs || []);
+    const diaries = Array.isArray(res) ? res[1] : (res.Diaries || res.diaries || []);
+    
+    renderBreadcrumb(currentDir);
+    renderCards(dirs, diaries);
+  } catch (e) {
+    console.error(t('fe.log.load_dir_failed'), e);
+  }
+}
+
+function renderBreadcrumb(relDir) {
+  const el = document.getElementById('breadcrumb');
+  if (searchMode) { 
+    el.innerHTML = '<span>' + t('fe.search_results') + '</span>'; 
+    return; 
+  }
+  
+  // 1. 构造根节点，放在斜杠后面
+  let html = `<span class="sep">/</span> <a onclick="loadDir('')">${t('fe.breadcrumb.root')}</a>`;
+  
+  const parts = relDir ? relDir.split(/[/\\]/) : [];
+  let acc = '';
+  
+  // 2. 遍历子目录
+  parts.forEach((p) => {
+    acc = acc ? acc + '/' + p : p;
+    html += `<span class="sep">/</span>`;
+    // 修复要求：最后一级也可以点击，相当于刷新当前目录
+    html += `<a onclick="loadDir('${acc.replace(/'/g, "\\'")}')">${escapeHtml(p)}</a>`;
+  });
+  
+  el.innerHTML = html;
+}
+
+function renderCards(dirs, diaries) {
+  const wrap = document.getElementById('cards');
+  wrap.innerHTML = '';
+
+  // ---------- 目录卡片 ----------
+  (dirs || []).forEach(d => {
+    const name = d.split(/[/\\]/).pop();
+    const card = document.createElement('div');
+    card.className = 'card dir';
+    card.style.position = 'relative';
+    card.innerHTML = `
+      <button class="card-delete-btn" title="${t('fe.card.delete_dir.title')}">✕</button>
+      <button class="card-move-btn" title="${t('fe.card.move_dir.title')}" style="position:absolute; top:10px; right:40px; border:none; background:transparent; cursor:pointer; opacity:0;">📁↗</button>
+      <div class="card-title">📁 ${escapeHtml(name)}</div>
+      <div class="card-meta">${t('fe.card.dir_meta')}</div>
+    `;
+    card.onclick = (e) => { if(!e.target.closest('button')) loadDir(d); };
+    
+    // 删除目录（回调函数方式）
+    card.querySelector('.card-delete-btn').onclick = (e) => {
+      e.stopPropagation();
+      showConfirm(t('fe.confirm.delete_dir', name), async () => {
+        try {
+          await window.GoDiary.deleteDir(d);
+          loadDir(currentDir);
+        } catch (err) { showAlert(t('fe.delete_failed') + err); }
+      });
+    };
+    
+    card.querySelector('.card-move-btn').onclick = (e) => {
+      e.stopPropagation();
+      showDirPicker('dir', d);
+    };
+    card.onmouseenter = () => card.querySelector('.card-move-btn').style.opacity = 1;
+    card.onmouseleave = () => card.querySelector('.card-move-btn').style.opacity = 0;
+
+    wrap.appendChild(card);
+  });
+
+  // ---------- 便笺 / 附件卡片 ----------
+  (diaries || []).forEach(d => {
+    const ext = (() => {
+      const i = d.path.lastIndexOf('.');
+      return i >= 0 ? d.path.substring(i).toLowerCase() : '.md';
+    })();
+    let iconEmoji = '📝';
+    let previewText = '';
+    let metaText = t('fe.card.diary_meta');
+    let bg = d.bgColor || '#ffffff';
+    if (ext === '.pdf') {
+      iconEmoji = '📕';
+      previewText = t('fe.card.pdf_preview');
+      metaText = 'PDF';
+      bg = d.bgColor || '#fef7ed';
+    } else if (ext === '.ipynb') {
+      iconEmoji = '📓';
+      previewText = 'Jupyter Notebook';
+      metaText = 'Notebook';
+      bg = d.bgColor || '#f4faff';
+    } else if (ext === '.html' || ext === '.htm') {
+      iconEmoji = '🌐';
+      previewText = t('fe.card.html_page');
+      metaText = 'HTML';
+      bg = d.bgColor || '#f0fdf4';
+    } else {
+      previewText = d.blocks.map(b => b.content).join('\n').replace(/^#+\s*/gm, '').trim();
+      metaText = t('fe.card.blocks_count', d.blocks.length);
+    }
+
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.style.backgroundColor = bg;
+    card.style.position = 'relative';
+    card.innerHTML = `
+      <button class="card-delete-btn" title="${t('fe.card.delete.title')}">✕</button>
+      <button class="card-move-btn" title="${t('fe.card.move_diary.title')}" style="position:absolute; top:10px; right:40px; border:none; background:transparent; cursor:pointer; opacity:0;">📄↗</button>
+      <div class="card-title" style="display:flex; align-items:center; gap:6px;">
+        <span style="font-size:16px;">${iconEmoji}</span>
+        <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(d.title)}</span>
+      </div>
+      <div class="card-preview">${escapeHtml(previewText || t('fe.card.empty'))}</div>
+      <div class="card-meta">${metaText}</div>
+    `;
+    card.onclick = (e) => { if(!e.target.closest('button')) openDiary(d.path); };
+    
+    // 删除便笺（回调函数方式）
+    card.querySelector('.card-delete-btn').onclick = (e) => {
+      e.stopPropagation();
+      showConfirm(t('fe.confirm.delete_diary', d.title), async () => {
+        try {
+          console.log(t('fe.log.delete_request'), d.path);
+          const res = await window.GoDiary.deleteDiary(d.path);
+          console.log(t('fe.log.delete_result'), res);
+          loadDir(currentDir);
+        } catch (err) { 
+          console.error(t('fe.log.delete_error'), err);
+          showAlert(t('fe.delete_failed') + (err.message || err)); 
+        }
+      });
+    };
+    
+    card.querySelector('.card-move-btn').onclick = (e) => {
+      e.stopPropagation();
+      showDirPicker('diary', d.path);
+    };
+    card.onmouseenter = () => card.querySelector('.card-move-btn').style.opacity = 1;
+    card.onmouseleave = () => card.querySelector('.card-move-btn').style.opacity = 0;
+
+    wrap.appendChild(card);
+  });
+
+  if (!searchMode) {
+    // 1. 新建便笺卡片
+    const newCard = document.createElement('div');
+    newCard.className = 'card new';
+    newCard.textContent = t('fe.new_memo_card');
+    newCard.onclick = async () => {
+      const d = await window.GoDiary.createDiary(currentDir, t('default.diary_title'));
+      openDiary(d.path);
+    };
+    wrap.appendChild(newCard);
+    
+    // 2. 新建目录卡片（新增）
+    const newDirCard = document.createElement('div');
+    newDirCard.className = 'card new';
+    newDirCard.textContent = t('fe.new_dir_card');
+    newDirCard.onclick = async () => {
+      const dirName = prompt(t('fe.prompt.new_dir'));
+      if (!dirName || !dirName.trim()) return;
+      
+      try {
+        // 调用 Go 后端创建文件夹
+        await window.GoDiary.createDir(currentDir, dirName.trim());
+        // 刷新当前视图
+        loadDir(currentDir);
+      } catch (e) {
+        console.error(t('fe.log.create_dir_failed'), e);
+        alert(t('fe.alert.create_dir_failed') + e);
+      }
+    };
+    wrap.appendChild(newDirCard);
+  }
+}
+
+/* ============================================================
+ *  打开便笺（多窗口 / Tab）
+ * ============================================================ */
+async function openDiary(path) {
+  if (singleWindow) {
+    const existing = openTabs.find(t => t.id === path);
+    if (existing) { activateTab(path); return; }
+    const d = await window.GoDiary.readDiary(path);
+    openDiaryTab(d);
+  } else {
+    await window.GoDiary.openDiaryWindow(path);
+  }
+}
+
+function openDiaryTab(diary) {
+  const path = diary.path;
+  const existing = openTabs.find(t => t.id === path);
+  if (existing) { activateTab(path); return; }
+  openTabs.push({ id: path, title: diary.title, diary, active: false });
+  renderTabs();
+  activateTab(path);
+}
+
+/* ============================================================
+ *  Tab 管理
+ * ============================================================ */
+function renderTabs() {
+  const bar = document.getElementById('tabBar');
+  bar.innerHTML = '';
+  openTabs.forEach(t => {
+    const el = document.createElement('div');
+    el.className = 'tab-item' + (t.active ? ' active' : '');
+    el.innerHTML = `<span>${escapeHtml(t.title)}</span>` +
+      (t.id === MAIN_TAB ? '' : `<span class="close" data-close="${escapeHtml(t.id)}">✕</span>`);
+    el.onclick = (e) => {
+      if (e.target.classList.contains('close')) {
+        closeTab(t.id);
+        return;
+      }
+      activateTab(t.id);
+    };
+    bar.appendChild(el);
+  });
+}
+
+async function activateTab(id) {
+  openTabs.forEach(t => t.active = (t.id === id));
+  activeTabId = id;
+  renderTabs();
+  if (id === MAIN_TAB) {
+    document.getElementById('listView').classList.add('active');
+    document.getElementById('editView').classList.remove('active');
+    document.getElementById('topbar').style.display = '';
+    document.getElementById('breadcrumb').style.display = '';
+    await loadDir(currentDir);
+  } else {
+    const t = openTabs.find(t => t.id === id);
+    if (!t) return;
+    document.getElementById('listView').classList.remove('active');
+    document.getElementById('editView').classList.add('active');
+    document.getElementById('topbar').style.display = 'none';
+    document.getElementById('breadcrumb').style.display = 'none';
+    loadDiaryIntoEditor(t.diary);
+  }
+}
+
+function closeTab(id) {
+  const idx = openTabs.findIndex(t => t.id === id);
+  if (idx < 0) return;
+  openTabs.splice(idx, 1);
+  if (activeTabId === id) {
+    const next = openTabs[Math.max(0, idx - 1)];
+    activateTab(next ? next.id : MAIN_TAB);
+  } else {
+    renderTabs();
+  }
+}
+
+/* ============================================================
+ *  搜索
+ * ============================================================ */
+async function doSearch() {
+  const kw = document.getElementById('searchInput').value.trim();
+  if (!kw) { loadDir(currentDir); return; }
+  try {
+    const res = await window.GoDiary.search(kw);
+    const dirs = Array.isArray(res) ? res[0] : (res.Dirs || res.dirs || []);
+    const diaries = Array.isArray(res) ? res[1] : (res.Diaries || res.diaries || []);
+    
+    searchMode = true;
+    renderBreadcrumb(currentDir);
+    renderCards(dirs, diaries);
+  } catch (e) {
+    console.error(t('fe.log.search_failed'), e);
+  }
+}
+
+/* ============================================================
+ *  目录树
+ * ============================================================ */
+let treeVisible = false;
+
+function toggleTree(e) {
+  if (e) e.stopPropagation(); // 阻止事件冒泡，防止立刻触发外部的关闭事件
+  
+  const panel = document.getElementById('treePanel');
+  if (treeVisible) {
+    hideTreeNow();
+    return;
+  }
+
+  treeVisible = true;
+  panel.classList.add('show');
+  buildTreeHTML('').then(html => {
+    panel.innerHTML = `
+      <div class="panel-toolbar">
+        <button onclick="event.stopPropagation(); treeExpandAll()">${t('fe.tree.expand_all')}</button>
+        <button onclick="event.stopPropagation(); treeCollapseAll()">${t('fe.tree.collapse_all')}</button>
+      </div>
+      <div class="tree-node root" onclick="loadDir('');hideTreeNow()">${t('fe.breadcrumb.root')}</div>
+      <div class="tree-children">${html}</div>
+    `;
+  });
+}
+
+function hideTreeNow() {
+  treeVisible = false;
+  document.getElementById('treePanel').classList.remove('show');
+}
+
+// 全局点击事件：点击非弹窗和非按钮的地方，关闭弹窗
+document.addEventListener('click', (e) => {
+  if (!treeVisible) return;
+  const panel = document.getElementById('treePanel');
+  const btn = document.getElementById('treeToggle');
+  
+  // 如果点击的目标既不是目录树内部，也不是按钮本身
+  if (!panel.contains(e.target) && !btn.contains(e.target)) {
+    hideTreeNow();
+  }
+});
+
+// 递归构建目录树 HTML（只包含目录，带折叠箭头）
+// 递归构建目录树 HTML（只包含目录，带折叠箭头）
+async function buildTreeHTML(relDir) {
+  const res = await window.GoDiary.listDir(relDir);
+  const dirs = Array.isArray(res) ? res[0] : (res.Dirs || []);
+  
+  if (!dirs || dirs.length === 0) return '';
+
+  let html = '';
+  for (const d of dirs) {
+    const name = d.split(/[/\\]/).pop();
+    const childrenHtml = await buildTreeHTML(d);
+    const hasChildren = !!childrenHtml;
+    const collapsed = treeCollapsedDirs.has(d);
+    const arrow = hasChildren
+      ? `<span class="tree-arrow clickable" onclick="event.stopPropagation(); toggleTreeDir('${d.replace(/'/g, "\\'")}')">${collapsed ? '▸' : '▾'}</span>`
+      : `<span class="tree-arrow"></span>`;
+    const wrapper = hasChildren
+      ? `<div class="tree-children${collapsed ? ' collapsed' : ''}">${childrenHtml}</div>`
+      : '';
+
+    html += `
+      <div class="tree-node-wrap" data-dir="${escapeHtml(d)}">
+        <div class="tree-dir" onclick="event.stopPropagation(); loadDir('${d.replace(/'/g, "\\'")}');hideTreeNow()">
+          ${arrow}
+          <span class="tree-dir-icon">📁</span>
+          <span class="tree-dir-text">${escapeHtml(name)}</span>
+        </div>
+        ${wrapper}
+      </div>
+    `;
+  }
+  return html;
+}
+
+/* ---------- 列表页目录树折叠 ---------- */
+function toggleTreeDir(relDir) {
+  if (treeCollapsedDirs.has(relDir)) {
+    treeCollapsedDirs.delete(relDir);
+  } else {
+    treeCollapsedDirs.add(relDir);
+  }
+  // 只操作 DOM，无需整体重建
+  const wrap = Array.from(document.querySelectorAll('#treePanel .tree-node-wrap'))
+    .find(el => el.dataset.dir === relDir);
+  if (!wrap) return;
+  const arrow = wrap.querySelector('.tree-arrow');
+  const children = wrap.querySelector(':scope > .tree-children');
+  if (!arrow || !children) return;
+  const collapsed = treeCollapsedDirs.has(relDir);
+  arrow.textContent = collapsed ? '▸' : '▾';
+  children.classList.toggle('collapsed', collapsed);
+}
+
+function treeExpandAll() {
+  treeCollapsedDirs.clear();
+  document.querySelectorAll('#treePanel .tree-children').forEach(el => el.classList.remove('collapsed'));
+  document.querySelectorAll('#treePanel .tree-arrow.clickable').forEach(el => el.textContent = '▾');
+}
+
+function treeCollapseAll() {
+  // 收集当前面板里所有"有子级的目录"路径
+  document.querySelectorAll('#treePanel .tree-node-wrap').forEach(wrap => {
+    const children = wrap.querySelector(':scope > .tree-children');
+    if (children && children.children.length > 0) {
+      treeCollapsedDirs.add(wrap.dataset.dir);
+    }
+  });
+  // 逐个应用折叠态
+  document.querySelectorAll('#treePanel .tree-node-wrap').forEach(wrap => {
+    if (!treeCollapsedDirs.has(wrap.dataset.dir)) return;
+    const arrow = wrap.querySelector('.tree-arrow');
+    const children = wrap.querySelector(':scope > .tree-children');
+    if (arrow && children) {
+      arrow.textContent = '▸';
+      children.classList.add('collapsed');
+    }
+  });
+}
+
+/* ============================================================
+ *  设置
+ * ============================================================ */
+function openSetting() {
+  if (window.GoDiary && window.GoDiary.openSettingFile) {
+    window.GoDiary.openSettingFile();
+  } else {
+    alert(t('fe.alert.open_env_failed'));
+  }
+}
+
+/* ============================================================
+ *  编辑器
+ * ============================================================ */
+function loadDiaryIntoEditor(diary) {
+  if (findBarVisible) closeFindBar();
+  editTocCollapsedHeadings.clear();
+  if (editTocVisible) hideEditToc();
+
+  // 销毁上一个便笺残留的编辑器实例
+  destroyAllEditors();
+
+  currentDiary = diary;
+  currentDiaryPath = diary.path;
+  document.getElementById('diaryTitle').value = diary.title || '';
+  
+  const mdContainer = document.getElementById('markdown-container');
+  const nbContainer = document.getElementById('notebook-container');
+  const pdfContainer = document.getElementById('pdf-container');
+  const htmlContainer = document.getElementById('html-container');
+  const exportBtn = document.querySelector('#editView .btn[onclick="exportMd()"]');
+  const addBlockBtn = document.querySelector('.add-block');
+  const editTocBtn = document.getElementById('editTocBtn');
+
+  const pathLower = (diary.path || '').toLowerCase();
+
+  // ============================ PDF 预览 ============================
+  if (pathLower.endsWith('.pdf')) {
+    mdContainer.style.display = 'none';
+    nbContainer.style.display = 'none';
+    pdfContainer.style.display = 'flex';
+    htmlContainer.style.display = 'none';
+    if(exportBtn) exportBtn.style.display = 'none';
+    if(addBlockBtn) addBlockBtn.style.display = 'none';
+    if(editTocBtn) editTocBtn.style.display = 'none';
+
+    // 用 URL 编码避免路径中的 #、空格、中文破坏 iframe src
+    const viewerUrl = '/' + diary.path.replace(/\\/g, '/').split('/').map(encodeURIComponent).join('/');
+    const frame = document.getElementById('pdf-frame');
+    frame.src = viewerUrl;
+
+    // 用系统默认程序打开
+    document.getElementById('pdfOpenExtBtn').onclick = async () => {
+      try { await window.GoDiary.openExternalFile(diary.path); } catch(e) { alert(t('fe.alert.open_system_failed') + e); }
+    };
+    return;
+  }
+
+  // ============================ HTML 预览 ============================
+  if (pathLower.endsWith('.html') || pathLower.endsWith('.htm')) {
+    mdContainer.style.display = 'none';
+    nbContainer.style.display = 'none';
+    pdfContainer.style.display = 'none';
+    htmlContainer.style.display = 'flex';
+    if(exportBtn) exportBtn.style.display = 'none';
+    if(addBlockBtn) addBlockBtn.style.display = 'none';
+    if(editTocBtn) editTocBtn.style.display = 'none';
+
+    // 用 URL 编码避免路径中的 #、空格、中文破坏 iframe src
+    const viewerUrl = '/' + diary.path.replace(/\\/g, '/').split('/').map(encodeURIComponent).join('/');
+    const frame = document.getElementById('html-frame');
+    frame.src = viewerUrl;
+
+    // 用系统默认程序打开
+    document.getElementById('htmlOpenExtBtn').onclick = async () => {
+      try { await window.GoDiary.openExternalFile(diary.path); } catch(e) { alert(t('fe.alert.open_system_failed') + e); }
+    };
+    return;
+  }
+
+  // ============================ Notebook 只读预览 ============================
+  // 判断是否是 ipynb 文件
+  if (pathLower.endsWith('.ipynb') || (diary.blocks[0] && diary.blocks[0].content.includes('"nbformat"'))) {
+    // 显示 Notebook 视图
+    mdContainer.style.display = 'none';
+    nbContainer.style.display = 'block';
+    pdfContainer.style.display = 'none';
+    htmlContainer.style.display = 'none';
+    if(exportBtn) exportBtn.style.display = 'none'; // 隐藏 MD 导出按钮
+    if(addBlockBtn) addBlockBtn.style.display = 'none';
+    if(editTocBtn) editTocBtn.style.display = 'none';
+
+    try {
+      const nbJson = JSON.parse(diary.blocks[0].content);
+      const container = document.getElementById('notebook-content');
+      container.innerHTML = '';
+
+      if (!nbJson.cells || !Array.isArray(nbJson.cells)) {
+        throw new Error(t('fe.error.invalid_notebook'));
+      }
+
+      // 遍历所有的 Cell
+      nbJson.cells.forEach(cell => {
+        const cellDiv = document.createElement('div');
+        cellDiv.className = 'jupyter-cell';
+
+        // 提取文本内容 (source 可能是数组或字符串)
+        const sourceText = Array.isArray(cell.source) ? cell.source.join('') : cell.source;
+
+        if (cell.cell_type === 'markdown') {
+          // 使用 Toast UI 渲染 Markdown 单元格
+          const mdDiv = document.createElement('div');
+          mdDiv.className = 'jupyter-markdown';
+          
+          try {
+            // 接住并收集实例
+            const mdViewer = toastui.Editor.factory({
+              el: mdDiv,
+              viewer: true,
+              initialValue: resolvePreviewImages(sourceText, currentDiaryPath),
+              usageStatistics: false
+            });
+            activeEditors.push(mdViewer);
+          } catch(e) {
+            // 如果渲染失败，降级为纯文本显示
+            console.error(t('fe.log.notebook_md_render_failed'), e);
+            mdDiv.innerText = sourceText;
+          }
+
+          cellDiv.appendChild(mdDiv);
+          container.appendChild(cellDiv);        
+        } else if (cell.cell_type === 'code') {
+          // 渲染代码块
+          const codeDiv = document.createElement('div');
+          codeDiv.className = 'jupyter-code';
+          
+          // 1. 代码输入部分
+          const inputDiv = document.createElement('div');
+          inputDiv.className = 'jupyter-input';
+          const codeEl = document.createElement('code');
+          codeEl.className = 'language-python';
+          codeEl.textContent = sourceText;
+          
+          // 使用 highlight.js 渲染高亮
+          if (window.hljs) {
+            try { hljs.highlightElement(codeEl); } catch(e) {}
+          }
+          const pre = document.createElement('pre');
+          pre.appendChild(codeEl);
+          inputDiv.appendChild(pre);
+          codeDiv.appendChild(inputDiv);
+
+          // 2. 代码输出部分 (如果有)
+          if (cell.outputs && cell.outputs.length > 0) {
+            const outputDiv = document.createElement('div');
+            outputDiv.className = 'jupyter-output';
+            
+            cell.outputs.forEach(output => {
+              // 处理标准输出或执行结果文本
+              if (output.text) {
+                const text = Array.isArray(output.text) ? output.text.join('') : output.text;
+                const preOut = document.createElement('pre');
+                preOut.textContent = text;
+                
+                // 如果有 ANSI 颜色代码，用 ansi_up 转换
+                if (window.AnsiUp) {
+                  const ansi_up = new AnsiUp();
+                  preOut.innerHTML = ansi_up.ansi_to_html(preOut.textContent);
+                }
+                outputDiv.appendChild(preOut);
+              }
+              
+              // 处理 data 字段 (可能包含 HTML、图片等)
+              if (output.data) {
+                if (output.data['text/html']) {
+                   const htmlVal = Array.isArray(output.data['text/html']) ? output.data['text/html'].join('') : output.data['text/html'];
+                   const div = document.createElement('div');
+                   div.innerHTML = htmlVal;
+                   outputDiv.appendChild(div);
+                } else if (output.data['image/png']) {
+                   const imgVal = Array.isArray(output.data['image/png']) ? output.data['image/png'].join('') : output.data['image/png'];
+                   const img = document.createElement('img');
+                   img.src = 'data:image/png;base64,' + imgVal.replace(/\n/g, '');
+                   outputDiv.appendChild(img);
+                } else if (output.data['text/plain']) {
+                   const textVal = Array.isArray(output.data['text/plain']) ? output.data['text/plain'].join('') : output.data['text/plain'];
+                   const preOut = document.createElement('pre');
+                   preOut.textContent = textVal;
+                   outputDiv.appendChild(preOut);
+                }
+              }
+            });
+            
+            if (outputDiv.hasChildNodes()) {
+              codeDiv.appendChild(outputDiv);
+            }
+          }
+          
+          cellDiv.appendChild(codeDiv);
+          container.appendChild(cellDiv);
+        }
+      });
+      
+    } catch (e) {
+      document.getElementById('notebook-content').innerHTML = `<p style="color:red">${t('fe.alert.notebook_parse_failed')}${e.message}</p>`;
+    }
+  } else {
+    // 正常的 Markdown 视图
+    mdContainer.style.display = 'block';
+    nbContainer.style.display = 'none';
+    pdfContainer.style.display = 'none';
+    htmlContainer.style.display = 'none';
+    if(exportBtn) exportBtn.style.display = '';
+    if(addBlockBtn) addBlockBtn.style.display = '';
+    if(editTocBtn) editTocBtn.style.display = '';
+
+    const editView = document.getElementById('editView');
+    editView.style.backgroundColor = diary.bgColor || '';
+    updateColorBtn(diary.bgColor);
+    renderBlocks();
+    refreshFindIfOpen();
+    refreshEditTocIfOpen();
+  }
+}
+
+async function openExternalEditor() {
+  if (!currentDiaryPath) return;
+  try {
+    await window.GoDiary.openExternalFile(currentDiaryPath);
+  } catch (e) {
+    alert(t('fe.alert.open_external_editor_failed') + e);
+  }
+}
+
+// 统一的实例销毁函数
+function destroyAllEditors() {
+  activeEditors.forEach(editor => {
+    try {
+      if (editor && typeof editor.destroy === 'function') {
+        editor.destroy();
+      }
+    } catch (e) {
+      console.warn(t('fe.log.destroy_editor_failed'), e);
+    }
+  });
+  activeEditors = []; // 清空数组
+}
+
+function renderBlocks() {
+  const editView = document.getElementById('editView');
+  // 记录重绘前的滚动位置
+  const oldScrollTop = editView ? editView.scrollTop : 0;
+
+  // 销毁所有旧的 Toast UI 实例，释放内存
+  destroyAllEditors();
+
+  const wrap = document.getElementById('blocks');
+  wrap.innerHTML = '';
+  if (!currentDiary) return;
+  const d = currentDiary;
+
+  d.blocks.forEach((b, i) => {
+    const el = document.createElement('div');
+    el.className = 'block';
+    el.draggable = false;
+    el.dataset.index = i;
+    el.innerHTML = `
+      <div class="block-head">
+        <div class="drag-handle" title="${t('fe.block.drag.title')}"><i></i><i></i><i></i><i></i></div>
+        <span class="block-time">🕐 ${b.created_time || ''}</span>
+        <div class="block-actions">
+          <button class="btn ghost" data-act="copy" title="${t('fe.block.copy.title')}">${t('fe.block.copy')}</button>
+          <button class="btn ghost" data-act="toggle" title="${t('fe.block.toggle.title')}">${b.editing ? t('fe.block.preview') : t('fe.block.edit')}</button>
+          <!-- 新增最大化按钮，仅在编辑时显示 -->
+          ${b.editing ? `<button class="btn ghost" data-act="maximize" title="${t('fe.block.maximize.title')}">${t('fe.block.maximize')}</button>` : ''}
+          <button class="btn ghost danger" data-act="del" title="${t('fe.block.delete.title')}">✕</button>
+        </div>
+      </div>
+      <div class="block-content"></div>
+    `;
+    // 只有当鼠标按住拖拽把手时，才临时开启外层块的拖拽
+    const dragHandle = el.querySelector('.drag-handle');
+    dragHandle.addEventListener('mousedown', () => {
+      el.draggable = true;
+    });
+    // 拖拽结束后立刻关闭
+    el.addEventListener('dragend', () => {
+      el.draggable = false;
+      el.classList.remove('dragging');
+      document.querySelectorAll('.block').forEach(x => x.classList.remove('drag-over'));
+    });
+
+    const content = el.querySelector('.block-content');
+
+    if (b.editing) {
+      const editorContainer = document.createElement('div');
+      editorContainer.className = 'block-toast-editor';
+      // 拦截内部的原生拖拽事件，防止文字被拖拽导致页面错乱
+      editorContainer.addEventListener('dragstart', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      });
+      content.appendChild(editorContainer);
+
+      let toastEditor = null;
+      try {
+        toastEditor = new toastui.Editor({
+          el: editorContainer,
+          height: '400px', // 直接固定 400px 初始高度
+          initialEditType: 'markdown',
+          hideModeSwitch: true, 
+          initialValue: b.content || '',
+          usageStatistics: false,
+          hooks: {
+            addImageBlobHook: async (blob, callback) => {
+              const reader = new FileReader();
+              reader.onload = async (e) => {
+                try {
+                  const imgRel = await window.GoDiary.saveImage(currentDiaryPath, e.target.result);
+                  const dir = diaryDirOf(currentDiaryPath);
+                  // storePath: /<dir>/assets/img.png（中文不编码）
+                  const storePath = dir ? `/${dir}/${imgRel}` : `/${imgRel}`;
+                  // 直接回调 storePath，Toast UI 会写进 markdown 源码
+                  // 编辑器内预览面板的 <img src="/<dir>/assets/img.png"> 由 main.go 新分支服务
+                  callback(storePath, 'image');
+                } catch (err) {
+                  console.error(t('fe.log.image_save_failed'), err);
+                  alert(t('fe.alert.image_save_failed'));
+                }
+              };
+              reader.readAsDataURL(blob);
+              return false;
+            }
+          }
+        });
+        // 让外层容器也撑开 400px
+        editorContainer.style.height = '400px';
+        // 收集实例
+        activeEditors.push(toastEditor); 
+      } catch (e) {
+        console.error(t('fe.log.toastui_init_failed'), e);
+        content.innerHTML = `<div style="color:red;padding:10px;">${t('fe.alert.editor_load_failed')}</div>`;
+        return;
+      }
+
+      // 字体穿透
+      const applyFont = () => {
+        if (!toastEditor) return;
+        const lines = editorContainer.querySelectorAll('.CodeMirror-line');
+        lines.forEach(line => {
+          line.style.setProperty('font-family', '"Microsoft YaHei", "微软雅黑", sans-serif', 'important');
+          line.style.setProperty('font-size', tempFontSize + 'px', 'important');
+          line.querySelectorAll('span').forEach(span => {
+            span.style.setProperty('font-family', '"Microsoft YaHei", "微软雅黑", sans-serif', 'important');
+            span.style.setProperty('font-size', tempFontSize + 'px', 'important');
+          });
+        });
+      };
+
+      let fontTimer1 = setTimeout(applyFont, 100);
+      let fontTimer2 = setTimeout(applyFont, 300);
+
+      toastEditor.on('change', () => {
+        b.content = toastEditor.getMarkdown();
+        scheduleSave();
+      });
+
+      // 👇 绑定全屏/恢复事件
+      const maxBtn = el.querySelector('[data-act="maximize"]');
+      if (maxBtn) {
+        maxBtn.onclick = () => {
+          const isMax = el.classList.contains('maximized');
+          
+          if (isMax) {
+            // 恢复操作
+            el.classList.remove('maximized');
+            document.body.classList.remove('no-scroll');
+            maxBtn.innerText = t('fe.block.maximize');
+            
+            // 恢复外层为 400px
+            editorContainer.style.height = '400px';
+          } else {
+            // 最大化操作
+            el.classList.add('maximized');
+            document.body.classList.add('no-scroll'); 
+            maxBtn.innerText = t('fe.block.restore');
+            
+            // 最大化时，外层高度设为 100%，让外层容器的 flex 自动撑满
+            editorContainer.style.height = '100%';
+            
+            el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }
+        };
+      }
+    } else {
+      // ==========================================
+      // 预览模式
+      // ==========================================
+      const viewerContainer = document.createElement('div');
+      viewerContainer.className = 'block-toast-viewer';
+      viewerContainer.style.cursor = 'pointer'; 
+      viewerContainer.title = t('fe.viewer.dblclick_title');
+      content.appendChild(viewerContainer);
+
+      // 处理图片路径
+      let previewContent = resolvePreviewImages(b.content || '', currentDiaryPath);
+
+      try {
+        // 接住 factory 返回的实例
+        const viewerInstance = toastui.Editor.factory({
+          el: viewerContainer,
+          viewer: true,
+          initialValue: previewContent,
+          usageStatistics: false,
+          customHTMLRenderer: {
+            codeBlock: (node, context) => {
+              if (node.info === 'mermaid') {
+                const code = node.literal || '';
+                const encodedCode = encodeURIComponent(code.trim());
+                return {
+                  type: 'html',
+                  content: `<div class="mermaid-container" data-code="${encodedCode}"></div>`
+                };
+              }
+              return context.origin();
+            }
+          }
+        });
+        // 收集实例
+        activeEditors.push(viewerInstance);
+      } catch (e) {
+        console.error(t('fe.log.viewer_load_failed'), e);
+        viewerContainer.innerHTML = `<div style="color:red;padding:10px;">${t('fe.alert.viewer_load_failed')}</div>`;
+      }
+
+      // 👇 关键修复：等 Viewer 渲染完毕后，手动触发代码高亮！
+      requestAnimationFrame(() => {
+        // 1. 渲染 Mermaid
+        viewerContainer.querySelectorAll('.mermaid-container').forEach((div, idx) => {
+          const rawCode = decodeURIComponent(div.dataset.code || '');
+          const id = `mermaid-${b.id || i}-${idx}-${Date.now()}`;
+          if (window.mermaid) {
+            mermaid.render(id, rawCode).then(({ svg }) => {
+              div.innerHTML = svg;
+            }).catch(err => {
+              div.innerHTML = `<pre style="color:red;font-size:12px;">${t('fe.alert.chart_syntax_error')}</pre>`;
+            });
+          }
+        });
+
+        // 2. 代码高亮 (调用你原来的 highlight.js 逻辑)
+        viewerContainer.querySelectorAll('pre code').forEach((block) => {
+          if (window.hljs) {
+            try { hljs.highlightElement(block); } catch(e) {}
+          }
+        });
+      });
+
+      // 双击进入编辑
+      viewerContainer.addEventListener('dblclick', () => {
+        b.editing = true;
+        renderBlocks();
+      });
+
+      // 复制
+      viewerContainer.addEventListener('copy', (e) => {
+        const selection = window.getSelection().toString();
+        const copyText = selection || b.content || '';
+        let copyHtml = '';
+        if (selection) {
+          const tempDiv = document.createElement('div');
+          tempDiv.appendChild(window.getSelection().getRangeAt(0).cloneContents());
+          copyHtml = tempDiv.innerHTML;
+        } else {
+          copyHtml = viewerContainer.innerHTML;
+        }
+        e.clipboardData.setData('text/plain', copyText);
+        e.clipboardData.setData('text/html', copyHtml);
+        e.preventDefault();
+      });
+    }
+
+    // ==========================================
+    // 👇 操作按钮事件 (切换、删除、复制)
+    // ==========================================
+    el.querySelector('[data-act="toggle"]').onclick = () => { 
+      b.editing = !b.editing; 
+      renderBlocks(); 
+    };
+    
+    el.querySelector('[data-act="del"]').onclick = async () => {
+      const deletedBlock = d.blocks[i];
+      if (deletedBlock && deletedBlock.content) {
+        if (window.GoDiary.cleanupBlockImages) {
+          try {
+            await window.GoDiary.cleanupBlockImages(deletedBlock.content, currentDiaryPath);
+          } catch (e) { console.error(t('fe.log.cleanup_block_images_failed'), e); }
+        }
+      }
+      d.blocks.splice(i, 1);
+      renderBlocks();
+      scheduleSave();
+    };
+    
+    el.querySelector('[data-act="copy"]').onclick = () => {
+      const copyText = b.content || '';
+      navigator.clipboard.writeText(copyText).then(() => {
+        console.log(t('fe.log.copy_md_ok'));
+      }).catch(err => {
+        console.error(t('fe.log.copy_failed'), err);
+      });
+    };
+
+    // 拖拽
+    el.addEventListener('dragstart', e => {
+      dragIndex = i;
+      el.classList.add('dragging');
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', String(i));
+    });
+    el.addEventListener('dragend', () => {
+      el.classList.remove('dragging');
+      document.querySelectorAll('.block').forEach(x => x.classList.remove('drag-over'));
+    });
+    el.addEventListener('dragover', e => { e.preventDefault(); el.classList.add('drag-over'); });
+    el.addEventListener('dragleave', () => el.classList.remove('drag-over'));
+    el.addEventListener('drop', e => {
+      e.preventDefault();
+      const from = dragIndex;
+      const to = i;
+      if (from === null || from === to) return;
+      const [moved] = d.blocks.splice(from, 1);
+      d.blocks.splice(to, 0, moved);
+      dragIndex = null;
+      renderBlocks();
+      scheduleSave();
+    });
+
+    wrap.appendChild(el);
+  });
+
+  // 在所有 DOM 生成完毕后，恢复滚动位置
+  requestAnimationFrame(() => {
+    if (editView) {
+      editView.scrollTop = oldScrollTop;
+    }
+  });
+  // 若查找条打开，块重建后重跑查找（ToastUI 预览重新渲染）
+  refreshFindIfOpen();
+  refreshEditTocIfOpen();
+}
+
+function addBlock(position = 'bottom') {
+  if (!currentDiary) return;
+  const newBlock = {
+    id: uid(),
+    created_time: now(),
+    modified_time: now(),
+    content: '',
+    editing: true
+  };
+  if (position === 'top') {
+    currentDiary.blocks.unshift(newBlock);
+  } else {
+    currentDiary.blocks.push(newBlock);
+  }
+  renderBlocks();
+  scheduleSave();
+  requestAnimationFrame(() => {
+    const blocks = document.querySelectorAll('.block');
+    if (position === 'top') {
+      blocks[0]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    } else {
+      blocks[blocks.length - 1]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  });
+}
+
+async function onTitleInput() {
+  if (!currentDiary) return;
+  currentDiary.title = document.getElementById('diaryTitle').value;
+  
+  // 更新 Tab 标题（如果是 Tab 模式）
+  if (singleWindow) {
+    const t = openTabs.find(t => t.id === currentDiary.path);
+    if (t) { 
+      t.title = currentDiary.title || window.t('default.diary_title'); 
+      renderTabs(); 
+    }
+  }
+  scheduleSave();
+}
+
+async function exportMd() {
+  if (!currentDiary) return;
+  let md;
+  try {
+    md = await window.GoDiary.exportMd(currentDiary);
+  } catch (e) {
+    md = `# ${currentDiary.title}\n\n`;
+    currentDiary.blocks.forEach(b => { md += `## ${b.created_time}\n\n${b.content}\n\n`; });
+  }
+  const blob = new Blob([md], { type: 'text/markdown' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${currentDiary.title || 'diary'}.md`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+/* ============================================================
+ *  返回目录 / 同目录新增便笺
+ * ============================================================ */
+async function backToDir() {
+  if (!currentDiary) return;
+  // 目标目录取自当前便笺路径（改名不会改变所在目录）
+  const dir = diaryDirOf(currentDiary.path);
+  // 先落盘，保证列表能显示最新标题/文件名
+  await flushSave();
+  document.getElementById('searchInput').value = '';
+
+  if (singleWindow) {
+    // 单窗口：激活“便笺列表”Tab 并定位到当前目录
+    currentDir = dir;
+    await activateTab(MAIN_TAB);
+  } else {
+    // 多窗口：显示并激活列表窗口，再由事件通知其加载目录
+    try {
+      await window.GoDiary.showListWindow(dir);
+    } catch (e) {
+      console.error(t('fe.log.back_to_list_failed'), e);
+    }
+  }
+}
+
+async function createSiblingMemo() {
+  if (!currentDiary) return;
+  const dir = diaryDirOf(currentDiary.path);
+  // 先落盘当前便笺，避免切换后丢失未保存内容
+  await flushSave();
+
+  try {
+    const d = await window.GoDiary.createDiary(dir, t('default.diary_title'));
+    if (singleWindow) {
+      // 单窗口：新建 Tab 并激活
+      openDiaryTab(d);
+    } else {
+      // 多窗口：打开新窗口并激活
+      await window.GoDiary.openDiaryWindow(d.path);
+    }
+  } catch (e) {
+    showAlert(t('fe.alert.new_memo_failed') + (e.message || e));
+  }
+}
+
+/* ============================================================
+ *  颜色选择
+ * ============================================================ */
+function initPalette() {
+  const palette = document.getElementById('colorPalette');
+  palette.innerHTML = PRESET_COLORS.map(c =>
+    `<div class="color-item" style="background:${c}" data-color="${c}" onclick="selectColor('${c}')"></div>`
+  ).join('');
+}
+function togglePalette() { document.getElementById('colorPalette').classList.toggle('show'); }
+function selectColor(color) {
+  if (!currentDiary) return;
+  currentDiary.bgColor = color;
+  document.getElementById('editView').style.backgroundColor = color;
+  updateColorBtn(color);
+  togglePalette();
+  scheduleSave();
+}
+function updateColorBtn(color) {
+  document.getElementById('colorBtn').style.backgroundColor = color || '#ffffff';
+  document.querySelectorAll('.color-item').forEach(el => el.classList.toggle('active', el.dataset.color === color));
+}
+document.addEventListener('click', (e) => {
+  const wrap = document.getElementById('colorPickerWrap');
+  if (wrap && !wrap.contains(e.target)) document.getElementById('colorPalette').classList.remove('show');
+});
+
+/* ============================================================
+ *  自动保存（防抖）
+ * ============================================================ */
+function scheduleSave() {
+  if (!currentDiary) return;
+  if (!window.GoDiary) return;
+
+  clearTimeout(saveTimer);
+  // 捕获发起保存时的便笺，避免切页/切窗后被误保存到新便笺
+  const diary = currentDiary;
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    saveDiaryNow(diary);
+  }, 800); // 稍微延长防抖时间，避免打字时频繁重命名
+}
+
+// 立即保存指定便笺（含按标题重命名）
+async function saveDiaryNow(diary) {
+  if (!diary || !window.GoDiary) return;
+  // Notebook 文件是只读的，不参与改名/保存，避免被重新序列化为 Markdown
+  if (!String(diary.path || '').toLowerCase().endsWith('.md')) return;
+  try {
+    const oldPath = diary.path;
+    // 推断新路径
+    const dir = diaryDirOf(oldPath);
+    const expectedNewPath = dir ? `${dir}/${diary.title}.md` : `${diary.title}.md`;
+    // 兼容 Windows 反斜杠路径：统一成正斜杠再比较
+    const normOldPath = oldPath.replace(/\\/g, '/');
+
+    // 如果路径不一致，说明改了名字，先重命名文件
+    if (diary.title && normOldPath !== expectedNewPath && !oldPath.startsWith('__new__')) {
+      const newPath = await window.GoDiary.renameDiary(oldPath, diary.title);
+      if (newPath !== oldPath) {
+        diary.path = newPath;
+        diary.id = newPath;
+
+        // 更新 Tab ID 和路径
+        if (singleWindow) {
+          const t = openTabs.find(t => t.id === oldPath);
+          if (t) { t.id = newPath; t.diary = diary; }
+          if (activeTabId === oldPath) activeTabId = newPath;
+          renderTabs();
+        }
+        // 更新当前编辑的路径，供粘贴图片时保存用
+        if (currentDiary === diary) currentDiaryPath = newPath;
+
+        // 多窗口：同步窗口缓存键，避免改名后重复打开同一文件
+        if (!singleWindow) {
+          try {
+            await window.GoDiary.updateDiaryWindowPath(oldPath, newPath);
+          } catch (e) {
+            console.error(window.t('fe.log.sync_window_path_failed'), e);
+          }
+        }
+      }
+    }
+
+    // 再保存内容
+    await window.GoDiary.saveDiary(diary);
+    console.log(t('fe.log.save_ok'), diary.path);
+
+    // 如果是主窗口列表模式（理论上不常见，以防万一），刷新一下列表
+    if (!singleWindow && !queryDiary) {
+      loadDir(currentDir);
+    }
+  } catch (e) {
+    console.error(t('fe.log.save_failed'), e);
+  }
+}
+
+// 立即落盘当前便笺（点击“返回目录 / 同目录新增便笺”前调用，避免切换后丢改动）
+async function flushSave() {
+  if (saveTimer) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+  if (currentDiary) await saveDiaryNow(currentDiary);
+}
+
+// 监听 Ctrl + 滚轮 缩放字体
+document.getElementById('editView').addEventListener('wheel', (e) => {
+  // 如果按下了 Ctrl 键
+  if (e.ctrlKey) {
+    e.preventDefault(); // 阻止页面默认的滚动行为
+    
+    // e.deltaY < 0 表示滚轮向上（放大），> 0 表示滚轮向下（缩小）
+    if (e.deltaY < 0) {
+      changeFontSize(1);  // 放大
+    } else {
+      changeFontSize(-1); // 缩小
+    }
+  }
+}, { passive: false }); // 必须加上 passive: false 才能调用 preventDefault 阻止滚动
+
+// 取便笺所在目录（相对 data/），根目录返回 ''
+function diaryDirOf(diaryPath) {
+  if (!diaryPath) return '';
+  const norm = diaryPath.replace(/\\/g, '/');
+  const idx = norm.lastIndexOf('/');
+  return idx >= 0 ? norm.substring(0, idx) : '';
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+/* ============================================================
+ *  图片路径解析（核心）
+ *  支持：
+ *    1. http(s)://... 网络图片 -> 原样返回
+ *    2. /assets/<relLibPath>  旧前缀绝对地址 -> 去掉 /assets/ 得到 relLibPath
+ *    3. /<relLibPath>          无前缀绝对地址 -> 直接作为 relLibPath
+ *    4. assets/xxx 或 ./xxx    相对地址 -> 相对便笺所在目录解析
+ *    5. ../xxx                 相对地址带 .. -> 规范化
+ *  返回：浏览器可访问的 /assets/<relLibPath>，或网络 URL 原样
+ * ============================================================ */
+
+/* 仅用于预览：把相对图片路径补全为 /<relLibPath>，网络图片和已绝对路径原样返回 */
+function resolvePreviewImages(md, diaryPath) {
+  if (!md) return md;
+  const diaryDir = diaryDirOf(diaryPath || '');
+  return md.replace(/!\[([^\]]*)\]\(([^)\s]+)(\s+"[^"]*")?\)/g, (m, alt, src, title) => {
+    if (/^(https?:)?\/\//i.test(src) || /^data:/i.test(src) || src.startsWith('/')) {
+      return m; // 网络图片、绝对路径原样
+    }
+    // 相对路径：补全为 /<relLibPath>
+    const parts = (diaryDir ? diaryDir.split('/') : []).concat(src.split('/'));
+    const stack = [];
+    for (const p of parts) {
+      if (!p || p === '.') continue;
+      if (p === '..') { stack.pop(); }
+      else stack.push(p);
+    }
+    const rel = stack.join('/');
+    if (rel.startsWith('..')) return m; // 越界，原样
+    return `![${alt}](/${rel}${title || ''})`;
+  });
+}
+
+// ---------- 通用弹窗控制 ----------
+let _confirmCallback = null;
+
+function showConfirm(msg, onConfirm) {
+  document.getElementById('confirmMsg').innerText = msg;
+  document.getElementById('confirmModal').classList.add('show');
+  _confirmCallback = onConfirm;
+}
+
+// 👇 关键修复：增加 e.stopPropagation() 并调整逻辑
+document.getElementById('confirmBtn').onclick = (e) => {
+  e.stopPropagation(); // 阻止事件冒泡，防止被全局点击监听捕获导致异常
+  if (typeof _confirmCallback === 'function') {
+    const cb = _confirmCallback;
+    _confirmCallback = null; // 先清空
+    closeModal('confirmModal'); // 关闭弹窗
+    setTimeout(() => { cb(); }, 50); // 稍微延迟执行回调，确保弹窗完全关闭后再发网络请求
+  } else {
+    closeModal('confirmModal');
+  }
+};
+
+function closeModal(id) {
+  document.getElementById(id).classList.remove('show');
+  if (id === 'confirmModal') {
+    _confirmCallback = null; // 取消时清空回调
+  }
+}
+
+function showAlert(msg, title = t('fe.alert.default_title')) {
+  document.getElementById('alertTitle').innerText = title;
+  document.getElementById('alertMsg').innerText = msg;
+  document.getElementById('alertModal').classList.add('show');
+}
+// ---------- 目录选择器逻辑 ----------
+let moveSourcePath = '';
+let moveSourceType = ''; // 'diary' | 'dir'
+let moveTargetDir = '';
+
+async function showDirPicker(type, sourcePath) {
+  moveSourceType = type;
+  moveSourcePath = sourcePath;
+  moveTargetDir = ''; 
+
+  document.getElementById('dirPickerTitle').innerText = type === 'dir' ? t('fe.dirpicker.move_dir_title') : t('fe.dirpicker.move_diary_title');
+  document.getElementById('dirPickerModal').classList.add('show');
+  
+  const treeEl = document.getElementById('dirPickerTree');
+  treeEl.innerHTML = `<span style="color:var(--muted)">${t('fe.dirpicker.loading')}</span>`;
+  
+  const allDirs = [];
+  await collectAllDirs('', allDirs, 0);
+  
+  // 将路径中的反斜杠统一替换为正斜杠，避免 Windows/Linux 路径分隔符差异导致判断失败
+  const srcNorm = sourcePath.replace(/\\/g, '/');
+  const currentParentDir = filepathDirOf(srcNorm);
+  
+  let html = '';
+  allDirs.forEach(d => {
+    const name = d.path === '' ? t('fe.dirpicker.root_label') : d.path.split(/[/\\]/).pop();
+    const padding = 12 + d.depth * 20;
+    const targetNorm = d.path.replace(/\\/g, '/');
+    
+    // 👇 修复核心：严格的自身与子目录判断
+    const isSelfOrChild = (type === 'dir') && (targetNorm === srcNorm || targetNorm.startsWith(srcNorm + '/'));
+    
+    // 不能选当前所在的父目录
+    const isCurrentParent = (targetNorm === currentParentDir);
+    
+    const disabled = isSelfOrChild || isCurrentParent;
+
+    let styleStr = `padding: 8px 10px 8px ${padding}px; border-radius: 6px; margin-bottom: 4px; `;
+    if (disabled) {
+      styleStr += `opacity: 0.4; cursor: not-allowed; background: transparent;`;
+    } else {
+      styleStr += `cursor: pointer;`;
+      if (d.path === moveTargetDir) {
+        styleStr += `background: var(--accent-soft); color: var(--accent); font-weight: 600;`;
+      }
+    }
+
+    // 增加视觉提示，告诉用户为什么不能选
+    let suffixText = '';
+    if (isCurrentParent) suffixText = ` <span style="font-size:12px;color:var(--muted);margin-left:8px;">${t('fe.dirpicker.current_pos')}</span>`;
+    if (isSelfOrChild && !isCurrentParent) suffixText = ` <span style="font-size:12px;color:var(--muted);margin-left:8px;">${t('fe.dirpicker.cannot_move_self')}</span>`;
+
+    html += `<div class="tree-node" 
+                  style="${styleStr}"
+                  onclick="${disabled ? '' : `selectMoveTarget('${d.path.replace(/'/g, "\\'")}')`}">
+                  ${escapeHtml(name)}${suffixText}
+             </div>`;
+  });
+  treeEl.innerHTML = html;
+}
+
+function selectMoveTarget(path) {
+  moveTargetDir = path;
+  // 更新 UI 高亮
+  document.querySelectorAll('#dirPickerTree .tree-node').forEach(el => {
+    el.classList.remove('active');
+    el.style.background = '';
+    el.style.color = '';
+    el.style.fontWeight = '';
+  });
+  event.currentTarget.classList.add('active');
+  event.currentTarget.style.background = 'var(--accent-soft)';
+  event.currentTarget.style.color = 'var(--accent)';
+  event.currentTarget.style.fontWeight = '600';
+}
+
+// 辅助递归收集所有目录
+async function collectAllDirs(relDir, list, depth) {
+  list.push({ path: relDir, depth: depth });
+  const res = await window.GoDiary.listDir(relDir);
+  const dirs = Array.isArray(res) ? res[0] : (res.Dirs || []);
+  for (const d of dirs) {
+    await collectAllDirs(d, list, depth + 1);
+  }
+}
+
+// 确认移动
+async function confirmMove() {
+  closeModal('dirPickerModal');
+  
+  if (!moveTargetDir && moveTargetDir !== '') {
+    // 这里其实不会触发，因为默认就是 '' (根目录)
+  }
+  
+  if (moveTargetDir === filepathDirOf(moveSourcePath)) {
+    showAlert(t('fe.alert.dir_unchanged'));
+    return;
+  }
+
+  try {
+    if (moveSourceType === 'dir') {
+      await window.GoDiary.moveDir(moveSourcePath, moveTargetDir);
+    } else {
+      await window.GoDiary.moveDiary(moveSourcePath, moveTargetDir);
+    }
+    loadDir(currentDir);
+  } catch (err) {
+    showAlert(t('fe.alert.move_failed') + err);
+  }
+}
+
+// 工具：获取一个文件所在的目录
+function filepathDirOf(p) {
+  p = p.replace(/\\/g, '/');
+  const idx = p.lastIndexOf('/');
+  return idx >= 0 ? p.substring(0, idx) : '';
+}
+
+// ---------- 清理无效图片 ----------
+async function cleanupImages() {
+  if (!window.GoDiary || !window.GoDiary.cleanupAllImages) return;
+
+  const overlay = document.getElementById('loadingOverlay');
+  const text = document.getElementById('loadingText');
+  overlay.classList.add('show');
+  text.innerText = t('fe.loading.cleanup_all');
+
+  try {
+    const count = await window.GoDiary.cleanupAllImages();
+    overlay.classList.remove('show');
+    if (count > 0) {
+      showAlert(t('fe.alert.cleanup_done_count', count));
+    } else {
+      showAlert(t('fe.alert.cleanup_done_none'));
+    }
+  } catch (err) {
+    overlay.classList.remove('show');
+    showAlert(t('fe.alert.cleanup_failed') + err);
+  }
+}
+
+function toggleCompactMode() {
+  isCompactMode = !isCompactMode;
+  applyCompactMode();
+  // 保存到配置文件
+  if (window.GoDiary.setCompactMode) {
+    window.GoDiary.setCompactMode(isCompactMode);
+  }
+}
+
+function applyCompactMode() {
+  const btn = document.getElementById('compactBtn');
+  if (isCompactMode) {
+    document.body.classList.add('compact-mode');
+    btn.style.opacity = '1';
+    btn.style.color = 'var(--accent)';
+  } else {
+    document.body.classList.remove('compact-mode');
+    btn.style.opacity = '0.5';
+    btn.style.color = '';
+  }
+}
+
+/* ============================================================
+ *  页面内文字查找（仅 #editView，重点是 ToastUI 预览内容）
+ *  基于 CSS Custom Highlight API + Range，不污染任何 DOM，
+ *  不影响 b.content / 自动保存。
+ * ============================================================ */
+let findBarVisible = false;
+let findMatches = [];   // Range[]
+let findIndex = -1;
+let findTimer = null;
+
+// 注册高亮（全局一次）
+if (window.CSS && CSS.highlights) {
+  CSS.highlights.set('find-match', new Highlight());
+  CSS.highlights.set('find-current', new Highlight());
+}
+
+/* 查找的根节点：
+ * - 仅当 #editView 处于 active 时才有意义；
+ * - 主要根是 ToastUI 预览容器 .block-toast-viewer；
+ * - 同时包含 .block-preview（老版本兜底，虽然本项目不走这里）；
+ * - 不含 CodeMirror（编辑器源码交给它自己）；
+ */
+function getFindRoots() {
+  const editView = document.getElementById('editView');
+  if (!editView || !editView.classList.contains('active')) return [];
+  const roots = [];
+  editView.querySelectorAll('.block-toast-viewer').forEach(el => roots.push(el));
+  editView.querySelectorAll('.block-preview').forEach(el => roots.push(el));
+  return roots;
+}
+
+function doFind(keyword) {
+  if (!window.CSS || !CSS.highlights) return;
+  const hlAll = CSS.highlights.get('find-match');
+  const hlCur = CSS.highlights.get('find-current');
+  if (!hlAll || !hlCur) return;
+  hlAll.clear();
+  hlCur.clear();
+  findMatches = [];
+  findIndex = -1;
+
+  if (!keyword) { updateFindCount(); return; }
+
+  const roots = getFindRoots();
+  if (roots.length === 0) { updateFindCount(); return; }
+
+  const lower = keyword.toLowerCase();
+
+  roots.forEach(root => {
+    const walker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_TEXT,
+      {
+        acceptNode(node) {
+          if (!node.nodeValue || !node.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
+          const parent = node.parentElement;
+          if (!parent) return NodeFilter.FILTER_REJECT;
+          // 排除隐藏节点
+          const st = window.getComputedStyle(parent);
+          if (st.display === 'none' || st.visibility === 'hidden') return NodeFilter.FILTER_REJECT;
+          // 排除编辑器内部的输入区/占位符（Viewer 内一般没有，但做防护）
+          if (parent.closest('input, textarea, [contenteditable="true"], .CodeMirror')) {
+            return NodeFilter.FILTER_REJECT;
+          }
+          return NodeFilter.FILTER_ACCEPT;
+        }
+      }
+    );
+    let node;
+    while ((node = walker.nextNode())) {
+      const text = node.nodeValue;
+      const lowerText = text.toLowerCase();
+      let idx = lowerText.indexOf(lower);
+      while (idx !== -1) {
+        const range = document.createRange();
+        range.setStart(node, idx);
+        range.setEnd(node, idx + keyword.length);
+        findMatches.push(range);
+        hlAll.add(range);
+        idx = lowerText.indexOf(lower, idx + keyword.length);
+      }
+    }
+  });
+
+  if (findMatches.length > 0) {
+    // 选中离视口中心最近的一个作为当前项
+    const center = window.innerHeight / 2;
+    let best = 0, bestDist = Infinity;
+    findMatches.forEach((r, i) => {
+      const rect = r.getBoundingClientRect();
+      const dist = Math.abs(rect.top + rect.height / 2 - center);
+      if (dist < bestDist) { bestDist = dist; best = i; }
+    });
+    findIndex = best;
+    setCurrentMatch();
+  }
+  updateFindCount();
+}
+
+function setCurrentMatch() {
+  const hlCur = CSS.highlights.get('find-current');
+  if (!hlCur) return;
+  hlCur.clear();
+  if (findIndex < 0 || findIndex >= findMatches.length) return;
+  const range = findMatches[findIndex];
+  hlCur.add(range);
+
+  // 👇 改为：把当前匹配滚到可视区域（针对 #editView 这种内部滚动容器）
+  scrollRangeIntoView(range);
+}
+
+/* 把 Range 滚动到可视区域，兼容内部滚动容器（#editView）和 window 滚动 */
+function scrollRangeIntoView(range) {
+  const editView = document.getElementById('editView');
+  if (!editView) return;
+
+  const barH = document.getElementById('findBar').offsetHeight || 0;
+  const safeTop = barH + 40;         // 顶部安全区（查找条 + 余量）
+  const safeBottom = 40;             // 底部余量
+
+  // --- 1. 先处理 #editView 这个内部滚动容器 ---
+  const rect = range.getBoundingClientRect();
+  const viewRect = editView.getBoundingClientRect();
+
+  // 判断当前匹配是否完全在 #editView 的可视区域内（扣掉查找条与安全边距）
+  const visibleTop = viewRect.top + safeTop;
+  const visibleBottom = viewRect.bottom - safeBottom;
+  const isVisible =
+    rect.top >= visibleTop && rect.bottom <= visibleBottom;
+
+  if (!isVisible) {
+    // 计算滚动偏移：让 rect 中心落在可视区域中心
+    const centerOffset =
+      (rect.top + rect.height / 2) - (viewRect.top + viewRect.height / 2);
+    // 若目标在下方不可见，加一点向上偏移避免刚好贴底
+    editView.scrollTo({
+      top: editView.scrollTop + centerOffset,
+      behavior: 'smooth'
+    });
+  }
+
+  // --- 2. 兜底：若 #editView 自身不滚动（比如内容在 window 滚动的情形），
+  //         再用 scrollIntoView 处理（对最大化块等也有效） ---
+  // 用 requestAnimationFrame 等 #editView 平滑滚动到位后，再判断是否还需 window 滚动
+  requestAnimationFrame(() => {
+    const r2 = range.getBoundingClientRect();
+    const v2 = editView.getBoundingClientRect();
+    const inView =
+      r2.top >= v2.top + safeTop && r2.bottom <= v2.bottom - safeBottom;
+    if (!inView) {
+      // 用原生 scrollIntoView 兜底（block: 'center' 让它居中）
+      const el = range.startContainer.parentElement || range.startContainer;
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  });
+}
+
+function nextMatch() {
+  if (findMatches.length === 0) return;
+  findIndex = (findIndex + 1) % findMatches.length;
+  setCurrentMatch();
+  updateFindCount();
+}
+function prevMatch() {
+  if (findMatches.length === 0) return;
+  findIndex = (findIndex - 1 + findMatches.length) % findMatches.length;
+  setCurrentMatch();
+  updateFindCount();
+}
+
+function updateFindCount() {
+  const el = document.getElementById('findCount');
+  if (findMatches.length === 0) {
+    el.textContent = document.getElementById('findInput').value ? '0/0' : '';
+  } else {
+    el.textContent = `${findIndex + 1}/${findMatches.length}`;
+  }
+}
+
+function openFindBar() {
+  // 仅当 #editView 是 active 时才响应
+  const editView = document.getElementById('editView');
+  if (!editView || !editView.classList.contains('active')) return;
+  if (!window.CSS || !CSS.highlights) return; // 不支持则静默退出
+
+  document.getElementById('findBar').classList.add('show');
+  findBarVisible = true;
+  const input = document.getElementById('findInput');
+  input.focus();
+  input.select();
+}
+
+function closeFindBar() {
+  document.getElementById('findBar').classList.remove('show');
+  findBarVisible = false;
+  if (window.CSS && CSS.highlights) {
+    CSS.highlights.get('find-match')?.clear();
+    CSS.highlights.get('find-current')?.clear();
+  }
+  findMatches = [];
+  findIndex = -1;
+}
+
+/* 内容重建后重跑查找（ToastUI 预览重建、切换 block 编辑/预览都会触发） */
+function refreshFindIfOpen() {
+  if (!findBarVisible) return;
+  const kw = document.getElementById('findInput').value;
+  if (kw) {
+    // 等 ToastUI 渲染完成
+    setTimeout(() => doFind(kw), 80);
+  }
+}
+
+/* ============================================================
+ *  编辑视图的 Markdown 目录树（TOC）
+ *   - 根节点：每个便笺块的 created_time
+ *   - 子节点：块内 markdown 标题（# ~ ######）
+ *   - 点击：滚动 #editView 把对应标题滚到可视区
+ * ============================================================ */
+
+/* 从标题数组计算每个标题是否有子级 */
+function computeHasChildren(headings) {
+  const n = headings.length;
+  const has = new Array(n).fill(false);
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 1; j < n; j++) {
+      if (headings[j].level <= headings[i].level) break;
+      has[i] = true;
+      break;
+    }
+  }
+  return has;
+}
+
+/* 重写：构建 TOC 面板 */
+function buildEditToc() {
+  const panel = document.getElementById('editTocPanel');
+  panel.innerHTML = '';
+  if (!currentDiary) {
+    panel.innerHTML = `<div class="toc-empty">${t('fe.toc.empty')}</div>`;
+    return 0;
+  }
+
+  // 顶部工具栏
+  const toolbar = document.createElement('div');
+  toolbar.className = 'panel-toolbar';
+  const btnExpand = document.createElement('button');
+  btnExpand.textContent = t('fe.tree.expand_all');
+  btnExpand.onclick = (e) => { e.stopPropagation(); tocExpandAll(); };
+  const btnCollapse = document.createElement('button');
+  btnCollapse.textContent = t('fe.tree.collapse_all');
+  btnCollapse.onclick = (e) => { e.stopPropagation(); tocCollapseAll(); };
+  const btnBlocks = document.createElement('button');
+  btnBlocks.textContent = t('fe.toc.blocks_only');
+  btnBlocks.onclick = (e) => { e.stopPropagation(); tocOnlyBlocks(); };
+  toolbar.appendChild(btnExpand);
+  toolbar.appendChild(btnCollapse);
+  toolbar.appendChild(btnBlocks);
+  panel.appendChild(toolbar);
+
+  let total = 0;
+
+  currentDiary.blocks.forEach((b, blockIdx) => {
+    const headings = extractHeadings(b.content || '');
+    const hasChildren = computeHasChildren(headings);
+
+    const blockWrap = document.createElement('div');
+    blockWrap.className = 'edit-toc-block';
+
+    // 块时间戳行
+    const timeEl = document.createElement('div');
+    timeEl.className = 'edit-toc-time';
+    const arrow = document.createElement('span');
+    arrow.className = 'edit-toc-arrow';
+    arrow.textContent = b._tocCollapsed ? '▸' : '▾';
+    const timeText = document.createElement('span');
+    timeText.className = 'edit-toc-time-text';
+    timeText.textContent = `🕐 ${b.created_time || t('fe.toc.unnamed')}`;
+    timeEl.appendChild(arrow);
+    timeEl.appendChild(timeText);
+    timeEl.onclick = (e) => {
+      e.stopPropagation();
+      toggleBlockCollapse(blockIdx);
+    };
+    blockWrap.appendChild(timeEl);
+
+    // 子标题容器
+    const childrenWrap = document.createElement('div');
+    childrenWrap.className = 'edit-toc-children';
+    if (b._tocCollapsed) childrenWrap.classList.add('collapsed');
+
+    if (headings.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'edit-toc-empty';
+      empty.style.cssText = 'padding:2px 8px 2px 20px;color:var(--muted);font-size:12px;';
+      empty.textContent = t('fe.toc.block_no_heading');
+      childrenWrap.appendChild(empty);
+    } else {
+      // 遍历标题，用 stack 维护祖先链 + 计算是否被祖先折叠隐藏
+      const stack = []; // { level, hIdx }
+      headings.forEach((h, hIdx) => {
+        // 弹栈：直到栈顶 level 严格小于当前 level
+        while (stack.length && stack[stack.length - 1].level >= h.level) {
+          stack.pop();
+        }
+        // 祖先中是否有人被折叠 → 自身隐藏
+        const hiddenByAncestor = stack.some(
+          anc => editTocCollapsedHeadings.has(`${blockIdx}:${anc.hIdx}`)
+        );
+
+        const item = document.createElement('div');
+        item.className = `edit-toc-item lv${h.level}`;
+        item.dataset.block = blockIdx;
+        item.dataset.hidx = hIdx;
+        item.title = h.text || t('fe.toc.empty_heading');
+
+        // 箭头（有子级才可点）
+        const arr = document.createElement('span');
+        arr.className = 'edit-toc-arrow';
+        if (hasChildren[hIdx]) {
+          arr.classList.add('clickable');
+          arr.textContent = editTocCollapsedHeadings.has(`${blockIdx}:${hIdx}`) ? '▸' : '▾';
+          arr.onclick = (e) => {
+            e.stopPropagation();
+            toggleHeadingCollapse(blockIdx, hIdx);
+          };
+        } else {
+          arr.textContent = '';
+        }
+
+        const txt = document.createElement('span');
+        txt.className = 'edit-toc-text';
+        txt.textContent = h.text || t('fe.toc.empty_heading');
+
+        item.appendChild(arr);
+        item.appendChild(txt);
+        if (hiddenByAncestor) item.classList.add('hidden');
+
+        // 点击文字滚动；箭头已被 stopPropagation，不会触发这里
+        item.onclick = () => goToHeading(blockIdx, hIdx, h.level);
+
+        childrenWrap.appendChild(item);
+        total++;
+
+        // 当前标题若有子级，压栈
+        if (hasChildren[hIdx]) {
+          stack.push({ level: h.level, hIdx });
+        }
+      });
+    }
+
+    blockWrap.appendChild(childrenWrap);
+    panel.appendChild(blockWrap);
+  });
+
+  if (total === 0 && currentDiary.blocks.length === 0) {
+    panel.innerHTML = `<div class="toc-empty">${t('fe.toc.diary_empty')}</div>`;
+  }
+  syncEditTocToolbarState();
+  return total;
+}
+
+/* 块级折叠切换 */
+function toggleBlockCollapse(blockIdx) {
+  const b = currentDiary?.blocks?.[blockIdx];
+  if (!b) return;
+  b._tocCollapsed = !b._tocCollapsed;
+  buildEditToc();
+  // 重建会清空 toolbar / 内容，注意保持面板打开
+  if (editTocVisible) {
+    document.getElementById('editTocPanel').classList.add('show');
+  }
+}
+
+/* 标题级折叠切换 */
+function toggleHeadingCollapse(blockIdx, hIdx) {
+  const key = `${blockIdx}:${hIdx}`;
+  if (editTocCollapsedHeadings.has(key)) {
+    editTocCollapsedHeadings.delete(key);
+  } else {
+    editTocCollapsedHeadings.add(key);
+  }
+  buildEditToc();
+  if (editTocVisible) {
+    document.getElementById('editTocPanel').classList.add('show');
+  }
+}
+
+/* 全部展开 */
+function tocExpandAll() {
+  editTocCollapsedHeadings.clear();
+  currentDiary?.blocks?.forEach(b => { b._tocCollapsed = false; });
+  buildEditToc();
+  if (editTocVisible) document.getElementById('editTocPanel').classList.add('show');
+}
+
+/* 全部收缩：块收起（保留块时间戳可见），标题折叠状态保留 */
+function tocCollapseAll() {
+  currentDiary?.blocks?.forEach(b => { b._tocCollapsed = true; });
+  // 标题级：把所有"有子级"的标题都折叠
+  currentDiary?.blocks?.forEach((b, blockIdx) => {
+    const headings = extractHeadings(b.content || '');
+    const hasChildren = computeHasChildren(headings);
+    headings.forEach((h, hIdx) => {
+      if (hasChildren[hIdx]) editTocCollapsedHeadings.add(`${blockIdx}:${hIdx}`);
+    });
+  });
+  buildEditToc();
+  if (editTocVisible) document.getElementById('editTocPanel').classList.add('show');
+}
+
+/* 仅显示块时间戳：块全部收起，标题全部展开（这样展开某块时能看到完整标题） */
+function tocOnlyBlocks() {
+  currentDiary?.blocks?.forEach(b => { b._tocCollapsed = true; });
+  editTocCollapsedHeadings.clear();
+  buildEditToc();
+  if (editTocVisible) document.getElementById('editTocPanel').classList.add('show');
+}
+
+/* 控制工具栏按钮可用状态（无意义的按钮置灰） */
+function syncEditTocToolbarState() {
+  // 若未来需要按状态禁用按钮，可在此扩展。
+  // 目前三个按钮在任何状态都可用。
+}
+
+/* 从 markdown 源码中提取标题（跳过 fenced code block） */
+function extractHeadings(md) {
+  if (!md) return [];
+  const lines = md.split(/\r?\n/);
+  const headings = [];
+  let inFence = false;
+  let fenceChar = '';   // '`' 或 '~'
+  let fenceLen = 0;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    // 处理 fenced code 起始/结束（允许前后有空格）
+    const fenceMatch = line.match(/^\s*(`{3,}|~{3,})/);
+    if (fenceMatch) {
+      const ch = fenceMatch[1][0];
+      const len = fenceMatch[1].length;
+      if (!inFence) {
+        inFence = true; fenceChar = ch; fenceLen = len;
+      } else if (ch === fenceChar && len >= fenceLen) {
+        inFence = false; fenceChar = ''; fenceLen = 0;
+      }
+      continue;
+    }
+    if (inFence) continue;
+
+    // 标题：0~3 个前导空格 + 1~6 个 # + 至少一个空格 + 文本
+    const m = line.match(/^ {0,3}(#{1,6})\s+(.+?)\s*#*\s*$/);
+    if (m) {
+      headings.push({
+        level: m[1].length,
+        text: m[2].replace(/[*_`~]/g, '').trim(), // 去掉简单的行内格式符号，仅用于显示
+        lineIndex: i
+      });
+    }
+  }
+  return headings;
+}
+
+/* 点击 TOC 项：定位到对应块的对应标题 */
+function goToHeading(blockIdx, headingIdx, level) {
+  const d = currentDiary;
+  if (!d || !d.blocks[blockIdx]) return;
+  const b = d.blocks[blockIdx];
+
+  const blockEl = document.querySelector(`.block[data-index="${blockIdx}"]`);
+  if (!blockEl) return;
+
+  // 若该块在编辑态，先切到预览态，让 ToastUI 渲染出 heading
+  if (b.editing) {
+    b.editing = false;
+    renderBlocks(); // 会重建 DOM，需要延迟再定位
+    // renderBlocks 里会调用 refreshFindIfOpen，但这里 TOC 也需要重建（保持面板打开）
+    if (editTocVisible) {
+      buildEditToc();
+      document.getElementById('editTocPanel').classList.add('show');
+    }
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        scrollToHeading(blockIdx, headingIdx);
+      });
+    });
+  } else {
+    scrollToHeading(blockIdx, headingIdx);
+  }
+}
+
+/* 实际滚动到 heading */
+function scrollToHeading(blockIdx, headingIdx) {
+  const blockEl = document.querySelector(`.block[data-index="${blockIdx}"]`);
+  if (!blockEl) return;
+
+  // 在预览容器里取所有 heading
+  const viewer = blockEl.querySelector('.block-toast-viewer');
+  if (!viewer) return;
+  const headings = viewer.querySelectorAll('h1, h2, h3, h4, h5, h6');
+  // 注意：ToastUI 会把 markdown 里的 heading 渲染成 h1~h6，顺序与 extractHeadings 一致。
+  // 但存在一种极端情况：markdown 里有非法标题（比如 "#文本" 无空格），extractHeadings 不识别，
+  // ToastUI 也不渲染成 heading，因此两边顺序仍然一致。
+  const target = headings[headingIdx];
+  if (!target) return;
+
+  const editView = document.getElementById('editView');
+  if (!editView) return;
+
+  const barH = document.getElementById('findBar').offsetHeight || 0;
+  const safeTop = barH + 40;
+
+  const rect = target.getBoundingClientRect();
+  const viewRect = editView.getBoundingClientRect();
+
+  // 让标题顶部接近可视区顶部（留 safeTop）
+  const desiredTop = viewRect.top + safeTop;
+  const delta = rect.top - desiredTop;
+  if (Math.abs(delta) > 4) {
+    editView.scrollTo({
+      top: editView.scrollTop + delta,
+      behavior: 'smooth'
+    });
+  }
+
+  // 视觉上临时闪烁一下目标标题（可选，增强定位感）
+  target.style.transition = 'background-color .3s';
+  const oldBg = target.style.backgroundColor;
+  target.style.backgroundColor = 'rgba(255, 224, 102, .35)';
+  setTimeout(() => { target.style.backgroundColor = oldBg; }, 700);
+}
+
+/* 切换 TOC 面板显示 */
+function toggleEditToc(e) {
+  if (e) e.stopPropagation();
+  const panel = document.getElementById('editTocPanel');
+  if (editTocVisible) {
+    editTocVisible = false;
+    panel.classList.remove('show');
+    return;
+  }
+  editTocVisible = true;
+  buildEditToc();
+  panel.classList.add('show');
+}
+
+function hideEditToc() {
+  editTocVisible = false;
+  document.getElementById('editTocPanel').classList.remove('show');
+}
+
+/* 同步按钮的显示/隐藏（当 #editView.active 时显示，否则隐藏并收起面板） */
+function syncEditTocVisibility() {
+  const editView = document.getElementById('editView');
+  const btn = document.getElementById('editTocBtn');
+  if (!editView || !btn) return;
+  const isActive = editView.classList.contains('active');
+  btn.classList.toggle('show', isActive);
+  if (!isActive && editTocVisible) {
+    hideEditToc();
+  }
+}
+
+// 点击按钮
+document.getElementById('editTocBtn').addEventListener('click', toggleEditToc);
+
+// 点击面板/按钮外，关闭面板（只监听，避免与列表页 treePanel 的全局监听冲突）
+document.addEventListener('click', (e) => {
+  if (!editTocVisible) return;
+  const panel = document.getElementById('editTocPanel');
+  const btn = document.getElementById('editTocBtn');
+  if (panel.contains(e.target) || btn.contains(e.target)) return;
+  hideEditToc();
+});
+
+// 监听 #editView 的 active class 变化（与 watchViewSwitch 类似）
+(function watchEditViewForToc() {
+  const editView = document.getElementById('editView');
+  if (!editView) return;
+  // 初始同步一次
+  syncEditTocVisibility();
+  const obs = new MutationObserver(() => {
+    syncEditTocVisibility();
+  });
+  obs.observe(editView, { attributes: true, attributeFilter: ['class'] });
+})();
+
+// 内容重建后重建 TOC（若面板打开）
+function refreshEditTocIfOpen() {
+  if (!editTocVisible) return;
+  // 等 ToastUI 渲染完成再构建（否则 heading 还没有）
+  requestAnimationFrame(() => {
+    if (editTocVisible) buildEditToc();
+  });
+}
+
+/* ---------- 事件绑定 ---------- */
+
+// 全局快捷键：Ctrl+F 打开（仅 #editView 活跃时），Esc 关闭，Enter 跳转
+document.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && (e.key === 'f' || e.key === 'F')) {
+    const editView = document.getElementById('editView');
+    if (!editView || !editView.classList.contains('active')) return; // 非编辑视图不拦截
+    if (e.target.closest('.CodeMirror')) return; // 源码编辑区交给 CodeMirror
+    e.preventDefault();
+    openFindBar();
+  } else if (e.key === 'Escape' && findBarVisible) {
+    e.preventDefault();
+    closeFindBar();
+  } else if (e.key === 'Enter' && findBarVisible &&
+             document.activeElement === document.getElementById('findInput')) {
+    e.preventDefault();
+    if (e.shiftKey) prevMatch(); else nextMatch();
+  }
+});
+
+// 输入即时查找（防抖）
+document.getElementById('findInput').addEventListener('input', (e) => {
+  clearTimeout(findTimer);
+  const kw = e.target.value;
+  findTimer = setTimeout(() => doFind(kw), 120);
+});
+
+document.getElementById('findNext').onclick = nextMatch;
+document.getElementById('findPrev').onclick = prevMatch;
+document.getElementById('findClose').onclick = closeFindBar;
+
+// 关闭 #editView（切 Tab 或回列表）时自动关闭查找条
+// 用 MutationObserver 监听 view 的 active class 变化
+(function watchViewSwitch() {
+  const editView = document.getElementById('editView');
+  if (!editView) return;
+  const obs = new MutationObserver(() => {
+    if (!editView.classList.contains('active') && findBarVisible) {
+      closeFindBar();
+    }
+  });
+  obs.observe(editView, { attributes: true, attributeFilter: ['class'] });
+})();
+
+// 拦截所有由 Markdown 渲染出来的超链接点击，交给系统浏览器打开
+document.addEventListener('click', (e) => {
+  const link = e.target.closest('a');
+  if (link && link.href) {
+    // 如果是纯锚点链接（如 #heading），保持默认行为（页面内跳转）
+    if (link.getAttribute('href').startsWith('#')) return;
+    
+    e.preventDefault(); // 阻止在 WebView 内打开
+    e.stopPropagation();
+
+    const url = link.href;
+    if (window.GoDiary && window.GoDiary.openExternalUrl) {
+      // 调用 Go 后端打开系统浏览器
+      window.GoDiary.openExternalUrl(url);
+    } else {
+      // 降级方案（如果后端还没加接口）
+      window.open(url, '_blank');
+    }
+  }
+});
+
+</script>
+</body>
+</html>
