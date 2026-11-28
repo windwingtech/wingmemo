@@ -1,5 +1,7 @@
 .task
+wails_windows_amd64.syso
 bin
+data
 frontend/dist
 frontend/node_modules
 build/linux/appimage/build
